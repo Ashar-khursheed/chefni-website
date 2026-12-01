@@ -105,20 +105,25 @@ function createPool(): Pool {
 }
 
 async function initializeDatabase(): Promise<void> {
-  // 1. Ensure database exists when using host/port/user/password
+  // 1. Ensure database exists locally; on managed hosts (e.g. Hostinger) the DB is pre-created
+  //    and the user may not have global CREATE DATABASE permission, so ignore access errors.
   if (!process.env.DATABASE_URL) {
-    const bootstrap = await mysql.createConnection({
-      host: MYSQL_HOST,
-      port: MYSQL_PORT,
-      user: MYSQL_USER,
-      password: MYSQL_PASSWORD,
-    });
     try {
-      await bootstrap.query(
-        `CREATE DATABASE IF NOT EXISTS \`${MYSQL_DATABASE.replace(/`/g, "")}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`,
-      );
-    } finally {
-      await bootstrap.end();
+      const bootstrap = await mysql.createConnection({
+        host: MYSQL_HOST,
+        port: MYSQL_PORT,
+        user: MYSQL_USER,
+        password: MYSQL_PASSWORD,
+      });
+      try {
+        await bootstrap.query(
+          `CREATE DATABASE IF NOT EXISTS \`${MYSQL_DATABASE.replace(/`/g, "")}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`,
+        );
+      } finally {
+        await bootstrap.end();
+      }
+    } catch {
+      // Proceed directly to the pre-created database pool
     }
   }
 
