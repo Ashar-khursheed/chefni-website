@@ -1,7 +1,9 @@
 import crypto from "crypto";
+import fs from "fs/promises";
+import path from "path";
 import type { ResultSetHeader, RowDataPacket } from "mysql2/promise";
 
-import { getDb } from "./db";
+import { SEED_PRODUCTS, tryGetDb } from "./db";
 import {
   DEFAULT_PAYMENT_METHODS,
   type Availability,
@@ -18,6 +20,99 @@ import {
   type StoreProduct,
   type StoreSettings,
 } from "./store-types";
+
+const DATA_DIR = path.join(process.cwd(), "data");
+const STORE_FILE = path.join(DATA_DIR, "store.json");
+
+const FALLBACK_SEED: StoreData = {
+  nextOrderSeq: 1001,
+  settings: {
+    deliveryFee: 200,
+    freeDeliveryThreshold: 2000,
+    whatsappNumber: "+923323533083",
+    showAnnouncementBar: true,
+    announcementBar:
+      "Free delivery across Karachi on orders above Rs. 2,000 • Use code CHEFNI10 for 10% off!",
+    acceptingOrders: true,
+    bankDetails: "Meezan Bank • Account Title: Chefni Foods • IBAN: PK00MEZN0000000000000000",
+    walletDetails: "EasyPaisa / JazzCash • 0332-3533083 (Chefni)",
+    paymentMethods: DEFAULT_PAYMENT_METHODS,
+  },
+  coupons: [
+    {
+      id: "cpn_welcome10",
+      code: "CHEFNI10",
+      type: "percent",
+      value: 10,
+      minOrder: 500,
+      active: true,
+      createdAt: "2026-01-01T00:00:00.000Z",
+    },
+  ],
+  orders: [],
+  products: SEED_PRODUCTS.map((p) => ({
+    id: p.id,
+    slug: p.slug,
+    name: p.name,
+    strapline: p.strapline,
+    category: p.category,
+    summary: p.summary,
+    description: p.description,
+    price: p.price,
+    compareAtPrice: p.compareAtPrice,
+    currency: "PKR",
+    weight: p.weight,
+    stock: p.stock,
+    featured: Boolean(p.featured),
+    active: Boolean(p.active),
+    imageUrl: p.imageUrl,
+    imageAlt: p.imageAlt,
+    tone: p.tone,
+    facts: p.facts,
+    availability: p.availability,
+    garnish: p.garnish,
+    createdAt: "2026-01-01T00:00:00.000Z",
+    updatedAt: "2026-01-01T00:00:00.000Z",
+  })),
+};
+
+async function readJsonFallback(): Promise<StoreData> {
+  try {
+    const raw = await fs.readFile(STORE_FILE, "utf-8");
+    const parsed = JSON.parse(raw) as StoreData;
+    return {
+      ...FALLBACK_SEED,
+      ...parsed,
+      settings: {
+        ...FALLBACK_SEED.settings,
+        ...(parsed.settings ?? {}),
+        paymentMethods:
+          Array.isArray(parsed.settings?.paymentMethods) &&
+          parsed.settings.paymentMethods.length > 0
+            ? parsed.settings.paymentMethods
+            : structuredClone(DEFAULT_PAYMENT_METHODS),
+      },
+      products: Array.isArray(parsed.products) ? parsed.products : FALLBACK_SEED.products,
+      orders: Array.isArray(parsed.orders) ? parsed.orders : [],
+      coupons: Array.isArray(parsed.coupons) ? parsed.coupons : FALLBACK_SEED.coupons,
+    };
+  } catch {
+    try {
+      await fs.mkdir(DATA_DIR, { recursive: true });
+      await fs.writeFile(STORE_FILE, JSON.stringify(FALLBACK_SEED, null, 2), "utf-8");
+    } catch {
+      // read-only filesystem fallback
+    }
+    return structuredClone(FALLBACK_SEED);
+  }
+}
+
+async function writeJsonFallback(data: StoreData): Promise<void> {
+  await fs.mkdir(DATA_DIR, { recursive: true });
+  const tmpFile = `${STORE_FILE}.${crypto.randomBytes(4).toString("hex")}.tmp`;
+  await fs.writeFile(tmpFile, JSON.stringify(data, null, 2), "utf-8");
+  await fs.rename(tmpFile, STORE_FILE);
+}
 
 function slugify(input: string): string {
   return input
@@ -132,6 +227,9 @@ function mapOrderRow(row: RowDataPacket, items: OrderItem[]): Order {
 }
 
 export async function readStore(): Promise<StoreData> {
+  const db = await tryGetDb();
+  if (!db) return readJsonFallback();
+
   const [products, orders, coupons, settings] = await Promise.all([
     listProducts({ includeInactive: true }),
     listOrders(),
@@ -150,7 +248,11 @@ export async function readStore(): Promise<StoreData> {
 /* ---------- PRODUCTS ---------- */
 
 export async function listProducts(options?: { includeInactive?: boolean }): Promise<StoreProduct[]> {
-  const db = await getDb();
+  const db = await tryGetDb();
+  if (!db) {
+    const store = await readJsonFallback();
+    return options?.includeInactive ? store.products : store.products.filter((p) => p.active);
+  }
   const sql = options?.includeInactive
     ? "SELECT * FROM `products` ORDER BY `created_at` DESC"
     : "SELECT * FROM `products` WHERE `active` = 1 ORDER BY `created_at` DESC";
@@ -159,7 +261,11 @@ export async function listProducts(options?: { includeInactive?: boolean }): Pro
 }
 
 export async function getStoreProductBySlug(slug: string): Promise<StoreProduct | undefined> {
-  const db = await getDb();
+  const db = await tryGetDb();
+  if (!db) {
+    const store = await readJsonFallback();
+    return store.products.find((p) => p.slug === slug);
+  }
   const [rows] = await db.query<RowDataPacket[]>(
     "SELECT * FROM `products` WHERE `slug` = ? LIMIT 1",
     [slug],
@@ -168,7 +274,11 @@ export async function getStoreProductBySlug(slug: string): Promise<StoreProduct 
 }
 
 export async function getStoreProductById(id: string): Promise<StoreProduct | undefined> {
-  const db = await getDb();
+  const db = await tryGetDb();
+  if (!db) {
+    const store = await readJsonFallback();
+    return store.products.find((p) => p.id === id);
+  }
   const [rows] = await db.query<RowDataPacket[]>(
     "SELECT * FROM `products` WHERE `id` = ? LIMIT 1",
     [id],
@@ -196,21 +306,8 @@ export type ProductInput = {
 };
 
 export async function createStoreProduct(input: ProductInput): Promise<StoreProduct> {
-  const db = await getDb();
+  const db = await tryGetDb();
   const baseSlug = slugify(input.slug || input.name) || `product-${Date.now()}`;
-  let uniqueSlug = baseSlug;
-  let counter = 2;
-
-  while (true) {
-    const [existing] = await db.query<RowDataPacket[]>(
-      "SELECT id FROM `products` WHERE `slug` = ? LIMIT 1",
-      [uniqueSlug],
-    );
-    if (existing.length === 0) break;
-    uniqueSlug = `${baseSlug}-${counter++}`;
-  }
-
-  const id = `prod_${crypto.randomBytes(6).toString("hex")}`;
   const weight = (input.weight || "450 g").trim();
   const facts =
     input.facts && input.facts.length > 0
@@ -224,6 +321,55 @@ export async function createStoreProduct(input: ProductInput): Promise<StoreProd
     { kind: "phone", note: "Order online for doorstep delivery in Karachi" },
   ];
 
+  if (!db) {
+    const store = await readJsonFallback();
+    let uniqueSlug = baseSlug;
+    let counter = 2;
+    while (store.products.some((p) => p.slug === uniqueSlug)) {
+      uniqueSlug = `${baseSlug}-${counter++}`;
+    }
+    const now = new Date().toISOString();
+    const product: StoreProduct = {
+      id: `prod_${crypto.randomBytes(6).toString("hex")}`,
+      slug: uniqueSlug,
+      name: input.name.trim(),
+      strapline: (input.strapline || "Chefni Kitchen").trim(),
+      category: (input.category || "Frozen Foods").trim(),
+      summary: input.summary.trim(),
+      description: input.description.trim(),
+      price: Math.max(0, Number(input.price) || 0),
+      compareAtPrice:
+        input.compareAtPrice && Number(input.compareAtPrice) > 0 ? Number(input.compareAtPrice) : null,
+      currency: "PKR",
+      weight,
+      stock: Math.max(0, Math.floor(Number(input.stock) || 0)),
+      featured: Boolean(input.featured),
+      active: input.active !== undefined ? Boolean(input.active) : true,
+      imageUrl: input.imageUrl.trim() || "/images/products/noodle-bowl.webp",
+      imageAlt: (input.imageAlt || `Chefni ${input.name}`).trim(),
+      tone: input.tone === "petal" ? "petal" : "blush",
+      facts,
+      availability,
+      createdAt: now,
+      updatedAt: now,
+    };
+    store.products.unshift(product);
+    await writeJsonFallback(store);
+    return product;
+  }
+
+  let uniqueSlug = baseSlug;
+  let counter = 2;
+  while (true) {
+    const [existing] = await db.query<RowDataPacket[]>(
+      "SELECT id FROM `products` WHERE `slug` = ? LIMIT 1",
+      [uniqueSlug],
+    );
+    if (existing.length === 0) break;
+    uniqueSlug = `${baseSlug}-${counter++}`;
+  }
+
+  const id = `prod_${crypto.randomBytes(6).toString("hex")}`;
   await db.query(
     `INSERT INTO \`products\` (
       id, slug, name, strapline, category, summary, description,
@@ -252,15 +398,51 @@ export async function createStoreProduct(input: ProductInput): Promise<StoreProd
     ],
   );
 
-  const created = await getStoreProductById(id);
-  return created!;
+  return (await getStoreProductById(id))!;
 }
 
 export async function updateStoreProduct(
   id: string,
   patch: Partial<ProductInput>,
 ): Promise<StoreProduct | null> {
-  const db = await getDb();
+  const db = await tryGetDb();
+  if (!db) {
+    const store = await readJsonFallback();
+    const index = store.products.findIndex((p) => p.id === id);
+    if (index === -1) return null;
+    const existing = store.products[index];
+    const updated: StoreProduct = {
+      ...existing,
+      name: patch.name !== undefined ? patch.name.trim() : existing.name,
+      strapline: patch.strapline !== undefined ? patch.strapline.trim() : existing.strapline,
+      category: patch.category !== undefined ? patch.category.trim() : existing.category,
+      summary: patch.summary !== undefined ? patch.summary.trim() : existing.summary,
+      description: patch.description !== undefined ? patch.description.trim() : existing.description,
+      price: patch.price !== undefined ? Math.max(0, Number(patch.price) || 0) : existing.price,
+      compareAtPrice:
+        patch.compareAtPrice !== undefined
+          ? patch.compareAtPrice && Number(patch.compareAtPrice) > 0
+            ? Number(patch.compareAtPrice)
+            : null
+          : existing.compareAtPrice,
+      weight: patch.weight !== undefined ? patch.weight.trim() : existing.weight,
+      stock: patch.stock !== undefined ? Math.max(0, Math.floor(Number(patch.stock) || 0)) : existing.stock,
+      featured: patch.featured !== undefined ? Boolean(patch.featured) : existing.featured,
+      active: patch.active !== undefined ? Boolean(patch.active) : existing.active,
+      imageUrl: patch.imageUrl !== undefined ? patch.imageUrl.trim() : existing.imageUrl,
+      imageAlt: patch.imageAlt !== undefined ? patch.imageAlt.trim() : existing.imageAlt,
+      tone: patch.tone !== undefined ? (patch.tone === "petal" ? "petal" : "blush") : existing.tone,
+      facts:
+        patch.facts !== undefined
+          ? patch.facts.filter((f) => f.label.trim() && f.value.trim())
+          : existing.facts,
+      updatedAt: new Date().toISOString(),
+    };
+    store.products[index] = updated;
+    await writeJsonFallback(store);
+    return updated;
+  }
+
   const existing = await getStoreProductById(id);
   if (!existing) return null;
 
@@ -316,7 +498,15 @@ export async function updateStoreProduct(
 }
 
 export async function deleteStoreProduct(id: string): Promise<boolean> {
-  const db = await getDb();
+  const db = await tryGetDb();
+  if (!db) {
+    const store = await readJsonFallback();
+    const prev = store.products.length;
+    store.products = store.products.filter((p) => p.id !== id);
+    if (store.products.length === prev) return false;
+    await writeJsonFallback(store);
+    return true;
+  }
   const [res] = await db.query<ResultSetHeader>("DELETE FROM `products` WHERE `id` = ?", [id]);
   return res.affectedRows > 0;
 }
@@ -324,7 +514,8 @@ export async function deleteStoreProduct(id: string): Promise<boolean> {
 /* ---------- COUPONS ---------- */
 
 export async function listCoupons(): Promise<Coupon[]> {
-  const db = await getDb();
+  const db = await tryGetDb();
+  if (!db) return (await readJsonFallback()).coupons;
   const [rows] = await db.query<RowDataPacket[]>(
     "SELECT * FROM `coupons` ORDER BY `created_at` DESC",
   );
@@ -337,9 +528,26 @@ export async function createCoupon(input: {
   value: number;
   minOrder?: number;
 }): Promise<Coupon> {
-  const db = await getDb();
   const code = input.code.trim().toUpperCase().replace(/\s+/g, "");
   if (!code) throw new Error("Coupon code is required");
+
+  const db = await tryGetDb();
+  if (!db) {
+    const store = await readJsonFallback();
+    if (store.coupons.some((c) => c.code === code)) throw new Error("Coupon code already exists");
+    const coupon: Coupon = {
+      id: `cpn_${crypto.randomBytes(5).toString("hex")}`,
+      code,
+      type: input.type === "fixed" ? "fixed" : "percent",
+      value: Math.max(1, Number(input.value) || 0),
+      minOrder: Math.max(0, Number(input.minOrder) || 0),
+      active: true,
+      createdAt: new Date().toISOString(),
+    };
+    store.coupons.unshift(coupon);
+    await writeJsonFallback(store);
+    return coupon;
+  }
 
   const [existing] = await db.query<RowDataPacket[]>(
     "SELECT id FROM `coupons` WHERE `code` = ? LIMIT 1",
@@ -358,14 +566,30 @@ export async function createCoupon(input: {
 }
 
 export async function toggleCoupon(id: string): Promise<Coupon | null> {
-  const db = await getDb();
+  const db = await tryGetDb();
+  if (!db) {
+    const store = await readJsonFallback();
+    const coupon = store.coupons.find((c) => c.id === id);
+    if (!coupon) return null;
+    coupon.active = !coupon.active;
+    await writeJsonFallback(store);
+    return coupon;
+  }
   await db.query("UPDATE `coupons` SET `active` = IF(`active` = 1, 0, 1) WHERE `id` = ?", [id]);
   const [rows] = await db.query<RowDataPacket[]>("SELECT * FROM `coupons` WHERE id = ? LIMIT 1", [id]);
   return rows[0] ? mapCouponRow(rows[0]) : null;
 }
 
 export async function deleteCoupon(id: string): Promise<boolean> {
-  const db = await getDb();
+  const db = await tryGetDb();
+  if (!db) {
+    const store = await readJsonFallback();
+    const prev = store.coupons.length;
+    store.coupons = store.coupons.filter((c) => c.id !== id);
+    if (store.coupons.length === prev) return false;
+    await writeJsonFallback(store);
+    return true;
+  }
   const [res] = await db.query<ResultSetHeader>("DELETE FROM `coupons` WHERE `id` = ?", [id]);
   return res.affectedRows > 0;
 }
@@ -374,16 +598,12 @@ export async function evaluateCoupon(
   code: string,
   subtotal: number,
 ): Promise<{ valid: boolean; discount: number; coupon?: Coupon; message: string }> {
-  const db = await getDb();
+  const coupons = await listCoupons();
   const normalized = code.trim().toUpperCase();
-  const [rows] = await db.query<RowDataPacket[]>(
-    "SELECT * FROM `coupons` WHERE `code` = ? AND `active` = 1 LIMIT 1",
-    [normalized],
-  );
-  if (rows.length === 0) {
+  const coupon = coupons.find((c) => c.code === normalized && c.active);
+  if (!coupon) {
     return { valid: false, discount: 0, message: "Invalid or expired coupon code." };
   }
-  const coupon = mapCouponRow(rows[0]);
   if (subtotal < coupon.minOrder) {
     return {
       valid: false,
@@ -412,7 +632,8 @@ export async function evaluateCoupon(
 async function fetchOrderItemsMap(orderIds: string[]): Promise<Map<string, OrderItem[]>> {
   const map = new Map<string, OrderItem[]>();
   if (orderIds.length === 0) return map;
-  const db = await getDb();
+  const db = await tryGetDb();
+  if (!db) return map;
   const placeholders = orderIds.map(() => "?").join(",");
   const [rows] = await db.query<RowDataPacket[]>(
     `SELECT * FROM \`order_items\` WHERE \`order_id\` IN (${placeholders}) ORDER BY \`id\` ASC`,
@@ -436,7 +657,8 @@ async function fetchOrderItemsMap(orderIds: string[]): Promise<Map<string, Order
 }
 
 export async function listOrders(): Promise<Order[]> {
-  const db = await getDb();
+  const db = await tryGetDb();
+  if (!db) return (await readJsonFallback()).orders;
   const [rows] = await db.query<RowDataPacket[]>(
     "SELECT * FROM `orders` ORDER BY `created_at` DESC",
   );
@@ -446,8 +668,12 @@ export async function listOrders(): Promise<Order[]> {
 }
 
 export async function getOrderByNumber(orderNumber: string): Promise<Order | undefined> {
-  const db = await getDb();
   const target = orderNumber.trim().toUpperCase();
+  const db = await tryGetDb();
+  if (!db) {
+    const store = await readJsonFallback();
+    return store.orders.find((o) => o.orderNumber.toUpperCase() === target);
+  }
   const [rows] = await db.query<RowDataPacket[]>(
     "SELECT * FROM `orders` WHERE UPPER(`order_number`) = ? LIMIT 1",
     [target],
@@ -464,7 +690,7 @@ export async function createOrder(input: {
   paymentMethod: PaymentMethod;
   couponCode?: string;
 }): Promise<Order> {
-  const db = await getDb();
+  const db = await tryGetDb();
   const settings = await getStoreSettings();
 
   if (!settings.acceptingOrders) {
@@ -481,6 +707,77 @@ export async function createOrder(input: {
   }
   if (input.paymentMethod && !enabledMethods.some((m) => m.id === input.paymentMethod)) {
     throw new Error("Selected payment method is currently unavailable.");
+  }
+
+  if (!db) {
+    const store = await readJsonFallback();
+    const resolvedItems: OrderItem[] = [];
+    let subtotal = 0;
+    for (const reqItem of input.items) {
+      const qty = Math.floor(Number(reqItem.quantity) || 0);
+      if (qty <= 0) continue;
+      const product = store.products.find((p) => p.id === reqItem.productId && p.active);
+      if (!product) throw new Error("One of the products in your cart is no longer available.");
+      if (product.stock < qty) throw new Error(`Only ${product.stock} pack(s) of ${product.name} left in stock.`);
+      resolvedItems.push({
+        productId: product.id,
+        slug: product.slug,
+        name: product.name,
+        price: product.price,
+        quantity: qty,
+        weight: product.weight,
+        imageUrl: product.imageUrl,
+      });
+      subtotal += product.price * qty;
+    }
+    if (resolvedItems.length === 0) throw new Error("Please select at least one item.");
+    let discount = 0;
+    let appliedCoupon: string | undefined;
+    if (input.couponCode && input.couponCode.trim()) {
+      const result = await evaluateCoupon(input.couponCode, subtotal);
+      if (result.valid) {
+        discount = result.discount;
+        appliedCoupon = result.coupon?.code;
+      }
+    }
+    const afterDiscount = Math.max(0, subtotal - discount);
+    const deliveryFee = afterDiscount >= settings.freeDeliveryThreshold ? 0 : settings.deliveryFee;
+    const total = afterDiscount + deliveryFee;
+    for (const item of resolvedItems) {
+      const prod = store.products.find((p) => p.id === item.productId);
+      if (prod) prod.stock = Math.max(0, prod.stock - item.quantity);
+    }
+    const seq = store.nextOrderSeq || 1001;
+    store.nextOrderSeq = seq + 1;
+    const now = new Date().toISOString();
+    const order: Order = {
+      id: `ord_${crypto.randomBytes(6).toString("hex")}`,
+      orderNumber: `CHF-${seq}`,
+      status: "pending",
+      paymentMethod: chosenMethod.id,
+      paymentMethodLabel: chosenMethod.label,
+      paymentStatus: "unpaid",
+      customer: {
+        name: input.customer.name.trim(),
+        phone: input.customer.phone.trim(),
+        email: input.customer.email?.trim() || "",
+        address: input.customer.address.trim(),
+        area: input.customer.area.trim(),
+        city: input.customer.city?.trim() || "Karachi",
+        notes: input.customer.notes?.trim() || "",
+      },
+      items: resolvedItems,
+      subtotal,
+      deliveryFee,
+      discount,
+      total,
+      couponCode: appliedCoupon,
+      createdAt: now,
+      updatedAt: now,
+    };
+    store.orders.unshift(order);
+    await writeJsonFallback(store);
+    return order;
   }
 
   const conn = await db.getConnection();
@@ -536,7 +833,6 @@ export async function createOrder(input: {
       afterDiscount >= settings.freeDeliveryThreshold ? 0 : settings.deliveryFee;
     const total = afterDiscount + deliveryFee;
 
-    // Decrement stock
     for (const item of resolvedItems) {
       await conn.query(
         "UPDATE `products` SET `stock` = GREATEST(0, `stock` - ?) WHERE `id` = ?",
@@ -544,7 +840,6 @@ export async function createOrder(input: {
       );
     }
 
-    // Increment order sequence atomically
     const [seqRows] = await conn.query<RowDataPacket[]>(
       "SELECT `next_order_seq` FROM `store_settings` WHERE `id` = 1 FOR UPDATE",
     );
@@ -612,7 +907,26 @@ export async function updateOrder(
   id: string,
   patch: { status?: OrderStatus; paymentStatus?: PaymentStatus },
 ): Promise<Order | null> {
-  const db = await getDb();
+  const db = await tryGetDb();
+  if (!db) {
+    const store = await readJsonFallback();
+    const order = store.orders.find((o) => o.id === id);
+    if (!order) return null;
+    if (patch.status) {
+      if (patch.status === "cancelled" && order.status !== "cancelled") {
+        for (const item of order.items) {
+          const prod = store.products.find((p) => p.id === item.productId);
+          if (prod) prod.stock += item.quantity;
+        }
+      }
+      order.status = patch.status;
+    }
+    if (patch.paymentStatus) order.paymentStatus = patch.paymentStatus;
+    order.updatedAt = new Date().toISOString();
+    await writeJsonFallback(store);
+    return order;
+  }
+
   const [rows] = await db.query<RowDataPacket[]>("SELECT * FROM `orders` WHERE `id` = ? LIMIT 1", [
     id,
   ]);
@@ -622,7 +936,6 @@ export async function updateOrder(
   const nextStatus = patch.status ?? currentStatus;
   const nextPaymentStatus = patch.paymentStatus ?? (rows[0].payment_status as PaymentStatus);
 
-  // Restock if transitioning to cancelled from non-cancelled
   if (patch.status === "cancelled" && currentStatus !== "cancelled") {
     const itemsMap = await fetchOrderItemsMap([id]);
     for (const item of itemsMap.get(id) ?? []) {
@@ -647,7 +960,15 @@ export async function updateOrder(
 }
 
 export async function deleteOrder(id: string): Promise<boolean> {
-  const db = await getDb();
+  const db = await tryGetDb();
+  if (!db) {
+    const store = await readJsonFallback();
+    const prev = store.orders.length;
+    store.orders = store.orders.filter((o) => o.id !== id);
+    if (store.orders.length === prev) return false;
+    await writeJsonFallback(store);
+    return true;
+  }
   const [res] = await db.query<ResultSetHeader>("DELETE FROM `orders` WHERE `id` = ?", [id]);
   return res.affectedRows > 0;
 }
@@ -655,29 +976,17 @@ export async function deleteOrder(id: string): Promise<boolean> {
 /* ---------- SETTINGS ---------- */
 
 export async function getStoreSettings(): Promise<StoreSettings> {
-  const db = await getDb();
+  const db = await tryGetDb();
+  if (!db) return (await readJsonFallback()).settings;
   const [rows] = await db.query<RowDataPacket[]>(
     "SELECT * FROM `store_settings` WHERE `id` = 1 LIMIT 1",
   );
-  if (!rows[0]) {
-    return {
-      deliveryFee: 200,
-      freeDeliveryThreshold: 2000,
-      whatsappNumber: "+923323533083",
-      showAnnouncementBar: true,
-      announcementBar:
-        "Free delivery across Karachi on orders above Rs. 2,000 • Use code CHEFNI10 for 10% off!",
-      acceptingOrders: true,
-      bankDetails: "",
-      walletDetails: "",
-      paymentMethods: DEFAULT_PAYMENT_METHODS,
-    };
-  }
+  if (!rows[0]) return FALLBACK_SEED.settings;
   return mapSettingsRow(rows[0]);
 }
 
 export async function updateStoreSettings(patch: Partial<StoreSettings>): Promise<StoreSettings> {
-  const db = await getDb();
+  const db = await tryGetDb();
   const current = await getStoreSettings();
 
   let nextPaymentMethods: PaymentMethodConfig[] = current.paymentMethods;
@@ -714,6 +1023,13 @@ export async function updateStoreSettings(patch: Partial<StoreSettings>): Promis
         ? Boolean(patch.acceptingOrders)
         : current.acceptingOrders,
   };
+
+  if (!db) {
+    const store = await readJsonFallback();
+    store.settings = next;
+    await writeJsonFallback(store);
+    return next;
+  }
 
   await db.query(
     `UPDATE \`store_settings\` SET

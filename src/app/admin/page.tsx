@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 
 import { AdminShell } from "@/components/admin/admin-shell";
 import { getAdminSession } from "@/lib/auth";
+import { getDbStatus } from "@/lib/db";
 import { readStore } from "@/lib/store";
 import { formatPKR, ORDER_STATUS_META } from "@/lib/store-types";
 
@@ -12,7 +13,7 @@ export default async function AdminDashboardPage() {
   const session = await getAdminSession();
   if (!session) redirect("/admin/login");
 
-  const store = await readStore();
+  const [store, dbStatus] = await Promise.all([readStore(), getDbStatus()]);
   const activeOrders = store.orders.filter((o) => o.status !== "cancelled");
   const totalRevenue = activeOrders.reduce((sum, o) => sum + o.total, 0);
   const pendingOrders = store.orders.filter((o) => o.status === "pending").length;
@@ -35,6 +36,24 @@ export default async function AdminDashboardPage() {
         </Link>
       }
     >
+      {/* Database Status Banner */}
+      <div
+        className={`mb-6 flex flex-wrap items-center justify-between gap-2 rounded-2xl border px-4 py-3 text-xs font-semibold ${
+          dbStatus.connected
+            ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+            : "border-amber-200 bg-amber-50 text-amber-900"
+        }`}
+      >
+        <span>
+          {dbStatus.connected
+            ? `✓ Connected to MySQL (${dbStatus.database} @ ${dbStatus.host})`
+            : `⚠ MySQL offline (${dbStatus.host}) — running on local JSON fallback until MySQL is started`}
+        </span>
+        {!dbStatus.connected && dbStatus.error && (
+          <span className="font-mono text-[0.7rem] opacity-80">{dbStatus.error}</span>
+        )}
+      </div>
+
       {/* KPI Cards */}
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <div className="rounded-[1.75rem] bg-paper p-6 shadow-sm">

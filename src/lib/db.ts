@@ -11,9 +11,11 @@ const MYSQL_DATABASE = process.env.MYSQL_DATABASE || "chefni_db";
 declare global {
   var __chefniMysqlPool: Pool | undefined;
   var __chefniMysqlInitPromise: Promise<void> | undefined;
+  var __chefniLastDbError: string | undefined;
+  var __chefniLastDbRetryAt: number | undefined;
 }
 
-const SEED_PRODUCTS = [
+export const SEED_PRODUCTS = [
   {
     id: "prod_plain_egg_noodles",
     slug: "plain-egg-noodles",
@@ -31,21 +33,21 @@ const SEED_PRODUCTS = [
     active: 1,
     imageUrl: "/images/products/noodle-bowl.webp",
     imageAlt: "Serving suggestion: a bowl of stir-fried egg noodles with vegetables, lifted with chopsticks",
-    tone: "blush",
+    tone: "blush" as const,
     facts: [
       { label: "Ready", value: "Fully cooked" },
       { label: "Storage", value: "Frozen for convenience" },
       { label: "Pack size", value: "450 g" },
       { label: "Grade", value: "Premium quality" },
     ],
-    availability: [{ kind: "store", name: "Fresh Basket", city: "Karachi", note: "Now in the freezer aisle" }],
+    availability: [{ kind: "store" as const, name: "Fresh Basket", city: "Karachi", note: "Now in the freezer aisle" }],
     garnish: [
-      { kind: "nest", left: "1%", top: "4%", size: "clamp(54px, 7vw, 110px)", fall: [-160, 300], rotate: [-30, 140], depth: 30 },
-      { kind: "nest", left: "92%", top: "46%", size: "clamp(44px, 5vw, 84px)", fall: [-240, 380], rotate: [20, -160], depth: 22, className: "max-md:hidden" },
-      { kind: "onion", left: "47%", top: "2%", size: "clamp(20px, 2.4vw, 36px)", fall: [-120, 460], rotate: [0, 240], depth: 16 },
-      { kind: "carrot", left: "44%", top: "80%", size: "clamp(40px, 5vw, 76px)", fall: [-200, 180], rotate: [-20, 170], depth: 14, className: "max-md:hidden" },
-      { kind: "sesame", left: "96%", top: "12%", size: "13px", fall: [-100, 520], rotate: [0, 340], depth: 10 },
-      { kind: "chilli", left: "3%", top: "72%", size: "clamp(20px, 2.2vw, 32px)", fall: [-260, 240], rotate: [0, -220], depth: 18 },
+      { kind: "nest" as const, left: "1%", top: "4%", size: "clamp(54px, 7vw, 110px)", fall: [-160, 300] as [number, number], rotate: [-30, 140] as [number, number], depth: 30 },
+      { kind: "nest" as const, left: "92%", top: "46%", size: "clamp(44px, 5vw, 84px)", fall: [-240, 380] as [number, number], rotate: [20, -160] as [number, number], depth: 22, className: "max-md:hidden" },
+      { kind: "onion" as const, left: "47%", top: "2%", size: "clamp(20px, 2.4vw, 36px)", fall: [-120, 460] as [number, number], rotate: [0, 240] as [number, number], depth: 16 },
+      { kind: "carrot" as const, left: "44%", top: "80%", size: "clamp(40px, 5vw, 76px)", fall: [-200, 180] as [number, number], rotate: [-20, 170] as [number, number], depth: 14, className: "max-md:hidden" },
+      { kind: "sesame" as const, left: "96%", top: "12%", size: "13px", fall: [-100, 520] as [number, number], rotate: [0, 340] as [number, number], depth: 10 },
+      { kind: "chilli" as const, left: "3%", top: "72%", size: "clamp(20px, 2.2vw, 32px)", fall: [-260, 240] as [number, number], rotate: [0, -220] as [number, number], depth: 18 },
     ],
   },
   {
@@ -65,21 +67,21 @@ const SEED_PRODUCTS = [
     active: 1,
     imageUrl: "/images/products/patty-stack.webp",
     imageAlt: "Serving suggestion: a stack of three grilled beef burger patties on lettuce",
-    tone: "petal",
+    tone: "petal" as const,
     facts: [
       { label: "Made with", value: "Premium Beef" },
       { label: "Storage", value: "Keep frozen" },
       { label: "Taste", value: "Juicy and flavorful" },
       { label: "Good for", value: "Grill or pan" },
     ],
-    availability: [{ kind: "phone", note: "Order online or call to find nearest stockist" }],
+    availability: [{ kind: "phone" as const, note: "Order online or call to find nearest stockist" }],
     garnish: [
-      { kind: "patty", left: "90%", top: "2%", size: "clamp(58px, 7.5vw, 120px)", fall: [-160, 320], rotate: [20, -150], depth: 32 },
-      { kind: "patty", left: "0%", top: "58%", size: "clamp(46px, 5.5vw, 92px)", fall: [-260, 360], rotate: [-25, 130], depth: 22, className: "max-md:hidden" },
-      { kind: "onion", left: "50%", top: "4%", size: "clamp(20px, 2.4vw, 36px)", fall: [-120, 440], rotate: [0, -230], depth: 16 },
-      { kind: "sesame", left: "4%", top: "10%", size: "13px", fall: [-100, 540], rotate: [10, 320], depth: 10 },
-      { kind: "sesame", left: "55%", top: "88%", size: "12px", fall: [-300, 160], rotate: [-40, 280], depth: 10 },
-      { kind: "chilli", left: "95%", top: "70%", size: "clamp(20px, 2.2vw, 32px)", fall: [-240, 260], rotate: [0, 210], depth: 18 },
+      { kind: "patty" as const, left: "90%", top: "2%", size: "clamp(58px, 7.5vw, 120px)", fall: [-160, 320] as [number, number], rotate: [20, -150] as [number, number], depth: 32 },
+      { kind: "patty" as const, left: "0%", top: "58%", size: "clamp(46px, 5.5vw, 92px)", fall: [-260, 360] as [number, number], rotate: [-25, 130] as [number, number], depth: 22, className: "max-md:hidden" },
+      { kind: "onion" as const, left: "50%", top: "4%", size: "clamp(20px, 2.4vw, 36px)", fall: [-120, 440] as [number, number], rotate: [0, -230] as [number, number], depth: 16 },
+      { kind: "sesame" as const, left: "4%", top: "10%", size: "13px", fall: [-100, 540] as [number, number], rotate: [10, 320] as [number, number], depth: 10 },
+      { kind: "sesame" as const, left: "55%", top: "88%", size: "12px", fall: [-300, 160] as [number, number], rotate: [-40, 280] as [number, number], depth: 10 },
+      { kind: "chilli" as const, left: "95%", top: "70%", size: "clamp(20px, 2.2vw, 32px)", fall: [-240, 260] as [number, number], rotate: [0, 210] as [number, number], depth: 18 },
     ],
   },
 ];
@@ -90,7 +92,7 @@ function createPool(): Pool {
       uri: process.env.DATABASE_URL,
       waitForConnections: true,
       connectionLimit: 10,
-      namedPlaceholders: false,
+      connectTimeout: 4000,
     });
   }
   return mysql.createPool({
@@ -101,12 +103,12 @@ function createPool(): Pool {
     database: MYSQL_DATABASE,
     waitForConnections: true,
     connectionLimit: 10,
+    connectTimeout: 4000,
   });
 }
 
 async function initializeDatabase(): Promise<void> {
   // 1. Ensure database exists locally; on managed hosts (e.g. Hostinger) the DB is pre-created
-  //    and the user may not have global CREATE DATABASE permission, so ignore access errors.
   if (!process.env.DATABASE_URL) {
     try {
       const bootstrap = await mysql.createConnection({
@@ -114,6 +116,7 @@ async function initializeDatabase(): Promise<void> {
         port: MYSQL_PORT,
         user: MYSQL_USER,
         password: MYSQL_PASSWORD,
+        connectTimeout: 4000,
       });
       try {
         await bootstrap.query(
@@ -129,6 +132,9 @@ async function initializeDatabase(): Promise<void> {
 
   const pool = globalThis.__chefniMysqlPool ?? createPool();
   globalThis.__chefniMysqlPool = pool;
+
+  // Test connection first
+  await pool.query("SELECT 1");
 
   // 2. Create tables if they do not exist
   await pool.query(`
@@ -298,15 +304,59 @@ async function initializeDatabase(): Promise<void> {
        VALUES ('cpn_welcome10', 'CHEFNI10', 'percent', 10, 500, 1)`,
     );
   }
+
+  globalThis.__chefniLastDbError = undefined;
 }
 
-export async function getDb(): Promise<Pool> {
-  if (!globalThis.__chefniMysqlInitPromise) {
-    globalThis.__chefniMysqlInitPromise = initializeDatabase().catch((err) => {
-      globalThis.__chefniMysqlInitPromise = undefined;
-      throw err;
-    });
+/**
+ * Returns the MySQL pool if reachable, or null if MySQL is offline/misconfigured
+ * (so the app can safely fall back to local JSON storage instead of crashing with 500).
+ */
+export async function tryGetDb(): Promise<Pool | null> {
+  // Back off for 5 seconds after a failed connection attempt so pages stay instant
+  if (
+    !globalThis.__chefniMysqlInitPromise &&
+    globalThis.__chefniLastDbRetryAt &&
+    Date.now() < globalThis.__chefniLastDbRetryAt
+  ) {
+    return null;
   }
-  await globalThis.__chefniMysqlInitPromise;
-  return globalThis.__chefniMysqlPool!;
+
+  try {
+    if (!globalThis.__chefniMysqlInitPromise) {
+      globalThis.__chefniMysqlInitPromise = initializeDatabase().catch((err) => {
+        globalThis.__chefniMysqlInitPromise = undefined;
+        globalThis.__chefniLastDbError = err instanceof Error ? err.message : String(err);
+        globalThis.__chefniLastDbRetryAt = Date.now() + 5000;
+        throw err;
+      });
+    }
+    await globalThis.__chefniMysqlInitPromise;
+    return globalThis.__chefniMysqlPool ?? null;
+  } catch (err) {
+    globalThis.__chefniLastDbError = err instanceof Error ? err.message : String(err);
+    return null;
+  }
+}
+
+export async function getDbStatus(): Promise<{
+  connected: boolean;
+  database: string;
+  host: string;
+  error?: string;
+}> {
+  const pool = await tryGetDb();
+  if (pool) {
+    return {
+      connected: true,
+      database: MYSQL_DATABASE,
+      host: process.env.DATABASE_URL ? "DATABASE_URL" : `${MYSQL_HOST}:${MYSQL_PORT}`,
+    };
+  }
+  return {
+    connected: false,
+    database: MYSQL_DATABASE,
+    host: process.env.DATABASE_URL ? "DATABASE_URL" : `${MYSQL_HOST}:${MYSQL_PORT}`,
+    error: globalThis.__chefniLastDbError || "Unable to connect to MySQL server.",
+  };
 }
