@@ -1,122 +1,23 @@
 import crypto from "crypto";
-import fs from "fs/promises";
-import path from "path";
+import type { ResultSetHeader, RowDataPacket } from "mysql2/promise";
 
-import type {
-  Coupon,
-  Order,
-  OrderCustomer,
-  OrderStatus,
-  PaymentMethod,
-  PaymentStatus,
-  StoreData,
-  StoreProduct,
-  StoreSettings,
+import { getDb } from "./db";
+import {
+  DEFAULT_PAYMENT_METHODS,
+  type Availability,
+  type Coupon,
+  type Order,
+  type OrderCustomer,
+  type OrderItem,
+  type OrderStatus,
+  type PaymentMethod,
+  type PaymentMethodConfig,
+  type PaymentStatus,
+  type ProductFact,
+  type StoreData,
+  type StoreProduct,
+  type StoreSettings,
 } from "./store-types";
-
-const DATA_DIR = path.join(process.cwd(), "data");
-const STORE_FILE = path.join(DATA_DIR, "store.json");
-
-const DEFAULT_SEED: StoreData = {
-  nextOrderSeq: 1001,
-  settings: {
-    deliveryFee: 200,
-    freeDeliveryThreshold: 2000,
-    whatsappNumber: "+923323533083",
-    announcementBar: "Free delivery across Karachi on orders above Rs. 2,000 • Use code CHEFNI10 for 10% off!",
-    acceptingOrders: true,
-    bankDetails: "Meezan Bank • Account Title: Chefni Foods • IBAN: PK00MEZN0000000000000000",
-    walletDetails: "EasyPaisa / JazzCash • 0332-3533083 (Chefni)",
-  },
-  coupons: [
-    {
-      id: "cpn_welcome10",
-      code: "CHEFNI10",
-      type: "percent",
-      value: 10,
-      minOrder: 500,
-      active: true,
-      createdAt: "2026-01-01T00:00:00.000Z",
-    },
-  ],
-  orders: [],
-  products: [
-    {
-      id: "prod_plain_egg_noodles",
-      slug: "plain-egg-noodles",
-      name: "Plain Egg Noodles",
-      strapline: "Slurp-worthy news",
-      category: "Noodles",
-      summary: "Fully cooked egg noodles, frozen for convenience, in a 450 g pack.",
-      description:
-        "Egg noodles that are already cooked and then frozen, so the slow part is done before the pack reaches your kitchen. They are plain on purpose: toss them with vegetables and soy for a stir-fry, or use them wherever a recipe calls for noodles.",
-      price: 450,
-      compareAtPrice: null,
-      currency: "PKR",
-      weight: "450 g",
-      stock: 48,
-      featured: true,
-      active: true,
-      imageUrl: "/images/products/noodle-bowl.webp",
-      imageAlt: "Serving suggestion: a bowl of stir-fried egg noodles with vegetables, lifted with chopsticks",
-      tone: "blush",
-      facts: [
-        { label: "Ready", value: "Fully cooked" },
-        { label: "Storage", value: "Frozen for convenience" },
-        { label: "Pack size", value: "450 g" },
-        { label: "Grade", value: "Premium quality" },
-      ],
-      availability: [{ kind: "store", name: "Fresh Basket", city: "Karachi", note: "Now in the freezer aisle" }],
-      garnish: [
-        { kind: "nest", left: "1%", top: "4%", size: "clamp(54px, 7vw, 110px)", fall: [-160, 300], rotate: [-30, 140], depth: 30 },
-        { kind: "nest", left: "92%", top: "46%", size: "clamp(44px, 5vw, 84px)", fall: [-240, 380], rotate: [20, -160], depth: 22, className: "max-md:hidden" },
-        { kind: "onion", left: "47%", top: "2%", size: "clamp(20px, 2.4vw, 36px)", fall: [-120, 460], rotate: [0, 240], depth: 16 },
-        { kind: "carrot", left: "44%", top: "80%", size: "clamp(40px, 5vw, 76px)", fall: [-200, 180], rotate: [-20, 170], depth: 14, className: "max-md:hidden" },
-        { kind: "sesame", left: "96%", top: "12%", size: "13px", fall: [-100, 520], rotate: [0, 340], depth: 10 },
-        { kind: "chilli", left: "3%", top: "72%", size: "clamp(20px, 2.2vw, 32px)", fall: [-260, 240], rotate: [0, -220], depth: 18 },
-      ],
-      createdAt: "2026-01-01T00:00:00.000Z",
-      updatedAt: "2026-01-01T00:00:00.000Z",
-    },
-    {
-      id: "prod_beef_burger_patty",
-      slug: "beef-burger-patty",
-      name: "Beef Burger Patty",
-      strapline: "For your anytime & everyday",
-      category: "Burgers & Patties",
-      summary: "Juicy, flavorful beef burger patties, kept frozen until you are ready to cook.",
-      description:
-        "Beef patties made for the grill, the pan and the weeknight in between. Juicy, flavorful and always delicious, they stay in the freezer until the buns are ready.",
-      price: 850,
-      compareAtPrice: 950,
-      currency: "PKR",
-      weight: "500 g (4 Patties)",
-      stock: 35,
-      featured: true,
-      active: true,
-      imageUrl: "/images/products/patty-stack.webp",
-      imageAlt: "Serving suggestion: a stack of three grilled beef burger patties on lettuce",
-      tone: "petal",
-      facts: [
-        { label: "Made with", value: "Premium Beef" },
-        { label: "Storage", value: "Keep frozen" },
-        { label: "Taste", value: "Juicy and flavorful" },
-        { label: "Good for", value: "Grill or pan" },
-      ],
-      availability: [{ kind: "phone", note: "Order online or call to find nearest stockist" }],
-      garnish: [
-        { kind: "patty", left: "90%", top: "2%", size: "clamp(58px, 7.5vw, 120px)", fall: [-160, 320], rotate: [20, -150], depth: 32 },
-        { kind: "patty", left: "0%", top: "58%", size: "clamp(46px, 5.5vw, 92px)", fall: [-260, 360], rotate: [-25, 130], depth: 22, className: "max-md:hidden" },
-        { kind: "onion", left: "50%", top: "4%", size: "clamp(20px, 2.4vw, 36px)", fall: [-120, 440], rotate: [0, -230], depth: 16 },
-        { kind: "sesame", left: "4%", top: "10%", size: "13px", fall: [-100, 540], rotate: [10, 320], depth: 10 },
-        { kind: "sesame", left: "55%", top: "88%", size: "12px", fall: [-300, 160], rotate: [-40, 280], depth: 10 },
-        { kind: "chilli", left: "95%", top: "70%", size: "clamp(20px, 2.2vw, 32px)", fall: [-240, 260], rotate: [0, 210], depth: 18 },
-      ],
-      createdAt: "2026-01-01T00:00:00.000Z",
-      updatedAt: "2026-01-01T00:00:00.000Z",
-    },
-  ],
-};
 
 function slugify(input: string): string {
   return input
@@ -126,52 +27,153 @@ function slugify(input: string): string {
     .replace(/^-+|-+$/g, "");
 }
 
-async function ensureStoreFile(): Promise<StoreData> {
+function safeParseJson<T>(raw: unknown, fallback: T): T {
+  if (raw == null) return fallback;
+  if (typeof raw !== "string") return raw as T;
   try {
-    const raw = await fs.readFile(STORE_FILE, "utf-8");
-    const parsed = JSON.parse(raw) as StoreData;
-    return {
-      ...DEFAULT_SEED,
-      ...parsed,
-      settings: { ...DEFAULT_SEED.settings, ...(parsed.settings ?? {}) },
-      products: Array.isArray(parsed.products) ? parsed.products : DEFAULT_SEED.products,
-      orders: Array.isArray(parsed.orders) ? parsed.orders : [],
-      coupons: Array.isArray(parsed.coupons) ? parsed.coupons : DEFAULT_SEED.coupons,
-    };
+    return JSON.parse(raw) as T;
   } catch {
-    await fs.mkdir(DATA_DIR, { recursive: true });
-    await fs.writeFile(STORE_FILE, JSON.stringify(DEFAULT_SEED, null, 2), "utf-8");
-    return structuredClone(DEFAULT_SEED);
+    return fallback;
   }
 }
 
-async function writeStore(data: StoreData): Promise<void> {
-  await fs.mkdir(DATA_DIR, { recursive: true });
-  const tmpFile = `${STORE_FILE}.${crypto.randomBytes(4).toString("hex")}.tmp`;
-  await fs.writeFile(tmpFile, JSON.stringify(data, null, 2), "utf-8");
-  await fs.rename(tmpFile, STORE_FILE);
+function toIso(val: unknown): string {
+  if (val instanceof Date) return val.toISOString();
+  if (typeof val === "string") return new Date(val).toISOString();
+  return new Date().toISOString();
+}
+
+function mapProductRow(row: RowDataPacket): StoreProduct {
+  return {
+    id: String(row.id),
+    slug: String(row.slug),
+    name: String(row.name),
+    strapline: String(row.strapline ?? ""),
+    category: String(row.category ?? "Frozen Foods"),
+    summary: String(row.summary ?? ""),
+    description: String(row.description ?? ""),
+    price: Number(row.price ?? 0),
+    compareAtPrice: row.compare_at_price != null ? Number(row.compare_at_price) : null,
+    currency: "PKR",
+    weight: String(row.weight ?? "450 g"),
+    stock: Number(row.stock ?? 0),
+    featured: Boolean(row.featured),
+    active: Boolean(row.active),
+    imageUrl: String(row.image_url ?? "/images/products/noodle-bowl.webp"),
+    imageAlt: String(row.image_alt ?? ""),
+    tone: row.tone === "petal" ? "petal" : "blush",
+    facts: safeParseJson<ProductFact[]>(row.facts_json, []),
+    availability: safeParseJson<Availability[]>(row.availability_json, []),
+    garnish: safeParseJson(row.garnish_json, undefined),
+    createdAt: toIso(row.created_at),
+    updatedAt: toIso(row.updated_at),
+  };
+}
+
+function mapCouponRow(row: RowDataPacket): Coupon {
+  return {
+    id: String(row.id),
+    code: String(row.code),
+    type: row.type === "fixed" ? "fixed" : "percent",
+    value: Number(row.value ?? 0),
+    minOrder: Number(row.min_order ?? 0),
+    active: Boolean(row.active),
+    createdAt: toIso(row.created_at),
+  };
+}
+
+function mapSettingsRow(row: RowDataPacket): StoreSettings {
+  const parsedMethods = safeParseJson<PaymentMethodConfig[]>(
+    row.payment_methods_json,
+    DEFAULT_PAYMENT_METHODS,
+  );
+  return {
+    deliveryFee: Number(row.delivery_fee ?? 200),
+    freeDeliveryThreshold: Number(row.free_delivery_threshold ?? 2000),
+    whatsappNumber: String(row.whatsapp_number ?? "+923323533083"),
+    showAnnouncementBar: Boolean(row.show_announcement_bar),
+    announcementBar: String(row.announcement_bar ?? ""),
+    acceptingOrders: Boolean(row.accepting_orders),
+    bankDetails: String(row.bank_details ?? ""),
+    walletDetails: String(row.wallet_details ?? ""),
+    paymentMethods:
+      Array.isArray(parsedMethods) && parsedMethods.length > 0
+        ? parsedMethods
+        : DEFAULT_PAYMENT_METHODS,
+  };
+}
+
+function mapOrderRow(row: RowDataPacket, items: OrderItem[]): Order {
+  return {
+    id: String(row.id),
+    orderNumber: String(row.order_number),
+    status: (row.status as OrderStatus) || "pending",
+    paymentMethod: String(row.payment_method),
+    paymentMethodLabel: row.payment_method_label ? String(row.payment_method_label) : undefined,
+    paymentStatus: row.payment_status === "paid" ? "paid" : "unpaid",
+    customer: {
+      name: String(row.customer_name),
+      phone: String(row.customer_phone),
+      email: String(row.customer_email ?? ""),
+      address: String(row.customer_address),
+      area: String(row.customer_area),
+      city: String(row.customer_city ?? "Karachi"),
+      notes: String(row.customer_notes ?? ""),
+    },
+    items,
+    subtotal: Number(row.subtotal ?? 0),
+    deliveryFee: Number(row.delivery_fee ?? 0),
+    discount: Number(row.discount ?? 0),
+    total: Number(row.total ?? 0),
+    couponCode: row.coupon_code ? String(row.coupon_code) : undefined,
+    createdAt: toIso(row.created_at),
+    updatedAt: toIso(row.updated_at),
+  };
 }
 
 export async function readStore(): Promise<StoreData> {
-  return ensureStoreFile();
+  const [products, orders, coupons, settings] = await Promise.all([
+    listProducts({ includeInactive: true }),
+    listOrders(),
+    listCoupons(),
+    getStoreSettings(),
+  ]);
+  return {
+    products,
+    orders,
+    coupons,
+    settings,
+    nextOrderSeq: 1001 + orders.length,
+  };
 }
 
 /* ---------- PRODUCTS ---------- */
 
 export async function listProducts(options?: { includeInactive?: boolean }): Promise<StoreProduct[]> {
-  const store = await readStore();
-  if (options?.includeInactive) return store.products;
-  return store.products.filter((p) => p.active);
+  const db = await getDb();
+  const sql = options?.includeInactive
+    ? "SELECT * FROM `products` ORDER BY `created_at` DESC"
+    : "SELECT * FROM `products` WHERE `active` = 1 ORDER BY `created_at` DESC";
+  const [rows] = await db.query<RowDataPacket[]>(sql);
+  return rows.map(mapProductRow);
 }
 
 export async function getStoreProductBySlug(slug: string): Promise<StoreProduct | undefined> {
-  const store = await readStore();
-  return store.products.find((p) => p.slug === slug);
+  const db = await getDb();
+  const [rows] = await db.query<RowDataPacket[]>(
+    "SELECT * FROM `products` WHERE `slug` = ? LIMIT 1",
+    [slug],
+  );
+  return rows[0] ? mapProductRow(rows[0]) : undefined;
 }
 
 export async function getStoreProductById(id: string): Promise<StoreProduct | undefined> {
-  const store = await readStore();
-  return store.products.find((p) => p.id === id);
+  const db = await getDb();
+  const [rows] = await db.query<RowDataPacket[]>(
+    "SELECT * FROM `products` WHERE `id` = ? LIMIT 1",
+    [id],
+  );
+  return rows[0] ? mapProductRow(rows[0]) : undefined;
 }
 
 export type ProductInput = {
@@ -194,114 +196,139 @@ export type ProductInput = {
 };
 
 export async function createStoreProduct(input: ProductInput): Promise<StoreProduct> {
-  const store = await readStore();
+  const db = await getDb();
   const baseSlug = slugify(input.slug || input.name) || `product-${Date.now()}`;
   let uniqueSlug = baseSlug;
   let counter = 2;
-  while (store.products.some((p) => p.slug === uniqueSlug)) {
+
+  while (true) {
+    const [existing] = await db.query<RowDataPacket[]>(
+      "SELECT id FROM `products` WHERE `slug` = ? LIMIT 1",
+      [uniqueSlug],
+    );
+    if (existing.length === 0) break;
     uniqueSlug = `${baseSlug}-${counter++}`;
   }
 
-  const now = new Date().toISOString();
-  const product: StoreProduct = {
-    id: `prod_${crypto.randomBytes(6).toString("hex")}`,
-    slug: uniqueSlug,
-    name: input.name.trim(),
-    strapline: (input.strapline || "Chefni Kitchen").trim(),
-    category: (input.category || "Frozen Foods").trim(),
-    summary: input.summary.trim(),
-    description: input.description.trim(),
-    price: Math.max(0, Number(input.price) || 0),
-    compareAtPrice:
-      input.compareAtPrice && Number(input.compareAtPrice) > 0 ? Number(input.compareAtPrice) : null,
-    currency: "PKR",
-    weight: (input.weight || "450 g").trim(),
-    stock: Math.max(0, Math.floor(Number(input.stock) || 0)),
-    featured: Boolean(input.featured),
-    active: input.active !== undefined ? Boolean(input.active) : true,
-    imageUrl: input.imageUrl.trim() || "/images/products/noodle-bowl.webp",
-    imageAlt: (input.imageAlt || `Chefni ${input.name}`).trim(),
-    tone: input.tone === "petal" ? "petal" : "blush",
-    facts:
-      input.facts && input.facts.length > 0
-        ? input.facts.filter((f) => f.label.trim() && f.value.trim())
-        : [
-            { label: "Storage", value: "Keep frozen" },
-            { label: "Pack size", value: (input.weight || "450 g").trim() },
-            { label: "Grade", value: "Premium quality" },
-          ],
-    availability: [{ kind: "phone", note: "Order online for doorstep delivery in Karachi" }],
-    createdAt: now,
-    updatedAt: now,
-  };
+  const id = `prod_${crypto.randomBytes(6).toString("hex")}`;
+  const weight = (input.weight || "450 g").trim();
+  const facts =
+    input.facts && input.facts.length > 0
+      ? input.facts.filter((f) => f.label.trim() && f.value.trim())
+      : [
+          { label: "Storage", value: "Keep frozen" },
+          { label: "Pack size", value: weight },
+          { label: "Grade", value: "Premium quality" },
+        ];
+  const availability: Availability[] = [
+    { kind: "phone", note: "Order online for doorstep delivery in Karachi" },
+  ];
 
-  store.products.unshift(product);
-  await writeStore(store);
-  return product;
+  await db.query(
+    `INSERT INTO \`products\` (
+      id, slug, name, strapline, category, summary, description,
+      price, compare_at_price, currency, weight, stock, featured, active,
+      image_url, image_alt, tone, facts_json, availability_json, garnish_json
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'PKR', ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
+    [
+      id,
+      uniqueSlug,
+      input.name.trim(),
+      (input.strapline || "Chefni Kitchen").trim(),
+      (input.category || "Frozen Foods").trim(),
+      input.summary.trim(),
+      input.description.trim(),
+      Math.max(0, Number(input.price) || 0),
+      input.compareAtPrice && Number(input.compareAtPrice) > 0 ? Number(input.compareAtPrice) : null,
+      weight,
+      Math.max(0, Math.floor(Number(input.stock) || 0)),
+      input.featured ? 1 : 0,
+      input.active !== undefined ? (input.active ? 1 : 0) : 1,
+      input.imageUrl.trim() || "/images/products/noodle-bowl.webp",
+      (input.imageAlt || `Chefni ${input.name}`).trim(),
+      input.tone === "petal" ? "petal" : "blush",
+      JSON.stringify(facts),
+      JSON.stringify(availability),
+    ],
+  );
+
+  const created = await getStoreProductById(id);
+  return created!;
 }
 
-export async function updateStoreProduct(id: string, patch: Partial<ProductInput>): Promise<StoreProduct | null> {
-  const store = await readStore();
-  const index = store.products.findIndex((p) => p.id === id);
-  if (index === -1) return null;
+export async function updateStoreProduct(
+  id: string,
+  patch: Partial<ProductInput>,
+): Promise<StoreProduct | null> {
+  const db = await getDb();
+  const existing = await getStoreProductById(id);
+  if (!existing) return null;
 
-  const existing = store.products[index];
   let nextSlug = existing.slug;
   if (patch.slug && slugify(patch.slug) !== existing.slug) {
     const candidate = slugify(patch.slug);
-    if (candidate && !store.products.some((p) => p.id !== id && p.slug === candidate)) {
-      nextSlug = candidate;
+    if (candidate) {
+      const [conflict] = await db.query<RowDataPacket[]>(
+        "SELECT id FROM `products` WHERE `slug` = ? AND `id` != ? LIMIT 1",
+        [candidate, id],
+      );
+      if (conflict.length === 0) nextSlug = candidate;
     }
   }
 
-  const updated: StoreProduct = {
-    ...existing,
-    slug: nextSlug,
-    name: patch.name !== undefined ? patch.name.trim() : existing.name,
-    strapline: patch.strapline !== undefined ? patch.strapline.trim() : existing.strapline,
-    category: patch.category !== undefined ? patch.category.trim() : existing.category,
-    summary: patch.summary !== undefined ? patch.summary.trim() : existing.summary,
-    description: patch.description !== undefined ? patch.description.trim() : existing.description,
-    price: patch.price !== undefined ? Math.max(0, Number(patch.price) || 0) : existing.price,
-    compareAtPrice:
+  const nextFacts =
+    patch.facts !== undefined
+      ? patch.facts.filter((f) => f.label.trim() && f.value.trim())
+      : existing.facts;
+
+  await db.query(
+    `UPDATE \`products\` SET
+      slug = ?, name = ?, strapline = ?, category = ?, summary = ?, description = ?,
+      price = ?, compare_at_price = ?, weight = ?, stock = ?, featured = ?, active = ?,
+      image_url = ?, image_alt = ?, tone = ?, facts_json = ?
+     WHERE id = ?`,
+    [
+      nextSlug,
+      patch.name !== undefined ? patch.name.trim() : existing.name,
+      patch.strapline !== undefined ? patch.strapline.trim() : existing.strapline,
+      patch.category !== undefined ? patch.category.trim() : existing.category,
+      patch.summary !== undefined ? patch.summary.trim() : existing.summary,
+      patch.description !== undefined ? patch.description.trim() : existing.description,
+      patch.price !== undefined ? Math.max(0, Number(patch.price) || 0) : existing.price,
       patch.compareAtPrice !== undefined
         ? patch.compareAtPrice && Number(patch.compareAtPrice) > 0
           ? Number(patch.compareAtPrice)
           : null
-        : existing.compareAtPrice,
-    weight: patch.weight !== undefined ? patch.weight.trim() : existing.weight,
-    stock: patch.stock !== undefined ? Math.max(0, Math.floor(Number(patch.stock) || 0)) : existing.stock,
-    featured: patch.featured !== undefined ? Boolean(patch.featured) : existing.featured,
-    active: patch.active !== undefined ? Boolean(patch.active) : existing.active,
-    imageUrl: patch.imageUrl !== undefined ? patch.imageUrl.trim() : existing.imageUrl,
-    imageAlt: patch.imageAlt !== undefined ? patch.imageAlt.trim() : existing.imageAlt,
-    tone: patch.tone !== undefined ? (patch.tone === "petal" ? "petal" : "blush") : existing.tone,
-    facts:
-      patch.facts !== undefined
-        ? patch.facts.filter((f) => f.label.trim() && f.value.trim())
-        : existing.facts,
-    updatedAt: new Date().toISOString(),
-  };
+        : existing.compareAtPrice ?? null,
+      patch.weight !== undefined ? patch.weight.trim() : existing.weight,
+      patch.stock !== undefined ? Math.max(0, Math.floor(Number(patch.stock) || 0)) : existing.stock,
+      patch.featured !== undefined ? (patch.featured ? 1 : 0) : existing.featured ? 1 : 0,
+      patch.active !== undefined ? (patch.active ? 1 : 0) : existing.active ? 1 : 0,
+      patch.imageUrl !== undefined ? patch.imageUrl.trim() : existing.imageUrl,
+      patch.imageAlt !== undefined ? patch.imageAlt.trim() : existing.imageAlt,
+      patch.tone !== undefined ? (patch.tone === "petal" ? "petal" : "blush") : existing.tone,
+      JSON.stringify(nextFacts),
+      id,
+    ],
+  );
 
-  store.products[index] = updated;
-  await writeStore(store);
-  return updated;
+  return (await getStoreProductById(id)) ?? null;
 }
 
 export async function deleteStoreProduct(id: string): Promise<boolean> {
-  const store = await readStore();
-  const prevLen = store.products.length;
-  store.products = store.products.filter((p) => p.id !== id);
-  if (store.products.length === prevLen) return false;
-  await writeStore(store);
-  return true;
+  const db = await getDb();
+  const [res] = await db.query<ResultSetHeader>("DELETE FROM `products` WHERE `id` = ?", [id]);
+  return res.affectedRows > 0;
 }
 
 /* ---------- COUPONS ---------- */
 
 export async function listCoupons(): Promise<Coupon[]> {
-  const store = await readStore();
-  return store.coupons;
+  const db = await getDb();
+  const [rows] = await db.query<RowDataPacket[]>(
+    "SELECT * FROM `coupons` ORDER BY `created_at` DESC",
+  );
+  return rows.map(mapCouponRow);
 }
 
 export async function createCoupon(input: {
@@ -310,54 +337,53 @@ export async function createCoupon(input: {
   value: number;
   minOrder?: number;
 }): Promise<Coupon> {
-  const store = await readStore();
+  const db = await getDb();
   const code = input.code.trim().toUpperCase().replace(/\s+/g, "");
   if (!code) throw new Error("Coupon code is required");
-  if (store.coupons.some((c) => c.code === code)) {
-    throw new Error("Coupon code already exists");
-  }
-  const coupon: Coupon = {
-    id: `cpn_${crypto.randomBytes(5).toString("hex")}`,
-    code,
-    type: input.type === "fixed" ? "fixed" : "percent",
-    value: Math.max(1, Number(input.value) || 0),
-    minOrder: Math.max(0, Number(input.minOrder) || 0),
-    active: true,
-    createdAt: new Date().toISOString(),
-  };
-  store.coupons.unshift(coupon);
-  await writeStore(store);
-  return coupon;
+
+  const [existing] = await db.query<RowDataPacket[]>(
+    "SELECT id FROM `coupons` WHERE `code` = ? LIMIT 1",
+    [code],
+  );
+  if (existing.length > 0) throw new Error("Coupon code already exists");
+
+  const id = `cpn_${crypto.randomBytes(5).toString("hex")}`;
+  await db.query(
+    "INSERT INTO `coupons` (id, code, type, value, min_order, active) VALUES (?, ?, ?, ?, ?, 1)",
+    [id, code, input.type === "fixed" ? "fixed" : "percent", Math.max(1, Number(input.value) || 0), Math.max(0, Number(input.minOrder) || 0)],
+  );
+
+  const [rows] = await db.query<RowDataPacket[]>("SELECT * FROM `coupons` WHERE id = ? LIMIT 1", [id]);
+  return mapCouponRow(rows[0]);
 }
 
 export async function toggleCoupon(id: string): Promise<Coupon | null> {
-  const store = await readStore();
-  const coupon = store.coupons.find((c) => c.id === id);
-  if (!coupon) return null;
-  coupon.active = !coupon.active;
-  await writeStore(store);
-  return coupon;
+  const db = await getDb();
+  await db.query("UPDATE `coupons` SET `active` = IF(`active` = 1, 0, 1) WHERE `id` = ?", [id]);
+  const [rows] = await db.query<RowDataPacket[]>("SELECT * FROM `coupons` WHERE id = ? LIMIT 1", [id]);
+  return rows[0] ? mapCouponRow(rows[0]) : null;
 }
 
 export async function deleteCoupon(id: string): Promise<boolean> {
-  const store = await readStore();
-  const prevLen = store.coupons.length;
-  store.coupons = store.coupons.filter((c) => c.id !== id);
-  if (store.coupons.length === prevLen) return false;
-  await writeStore(store);
-  return true;
+  const db = await getDb();
+  const [res] = await db.query<ResultSetHeader>("DELETE FROM `coupons` WHERE `id` = ?", [id]);
+  return res.affectedRows > 0;
 }
 
 export async function evaluateCoupon(
   code: string,
   subtotal: number,
 ): Promise<{ valid: boolean; discount: number; coupon?: Coupon; message: string }> {
-  const store = await readStore();
+  const db = await getDb();
   const normalized = code.trim().toUpperCase();
-  const coupon = store.coupons.find((c) => c.code === normalized && c.active);
-  if (!coupon) {
+  const [rows] = await db.query<RowDataPacket[]>(
+    "SELECT * FROM `coupons` WHERE `code` = ? AND `active` = 1 LIMIT 1",
+    [normalized],
+  );
+  if (rows.length === 0) {
     return { valid: false, discount: 0, message: "Invalid or expired coupon code." };
   }
+  const coupon = mapCouponRow(rows[0]);
   if (subtotal < coupon.minOrder) {
     return {
       valid: false,
@@ -383,15 +409,53 @@ export async function evaluateCoupon(
 
 /* ---------- ORDERS ---------- */
 
+async function fetchOrderItemsMap(orderIds: string[]): Promise<Map<string, OrderItem[]>> {
+  const map = new Map<string, OrderItem[]>();
+  if (orderIds.length === 0) return map;
+  const db = await getDb();
+  const placeholders = orderIds.map(() => "?").join(",");
+  const [rows] = await db.query<RowDataPacket[]>(
+    `SELECT * FROM \`order_items\` WHERE \`order_id\` IN (${placeholders}) ORDER BY \`id\` ASC`,
+    orderIds,
+  );
+  for (const row of rows) {
+    const orderId = String(row.order_id);
+    const list = map.get(orderId) ?? [];
+    list.push({
+      productId: String(row.product_id),
+      slug: String(row.slug),
+      name: String(row.name),
+      price: Number(row.price),
+      quantity: Number(row.quantity),
+      weight: String(row.weight ?? ""),
+      imageUrl: String(row.image_url ?? ""),
+    });
+    map.set(orderId, list);
+  }
+  return map;
+}
+
 export async function listOrders(): Promise<Order[]> {
-  const store = await readStore();
-  return store.orders;
+  const db = await getDb();
+  const [rows] = await db.query<RowDataPacket[]>(
+    "SELECT * FROM `orders` ORDER BY `created_at` DESC",
+  );
+  const ids = rows.map((r) => String(r.id));
+  const itemsMap = await fetchOrderItemsMap(ids);
+  return rows.map((r) => mapOrderRow(r, itemsMap.get(String(r.id)) ?? []));
 }
 
 export async function getOrderByNumber(orderNumber: string): Promise<Order | undefined> {
-  const store = await readStore();
+  const db = await getDb();
   const target = orderNumber.trim().toUpperCase();
-  return store.orders.find((o) => o.orderNumber.toUpperCase() === target);
+  const [rows] = await db.query<RowDataPacket[]>(
+    "SELECT * FROM `orders` WHERE UPPER(`order_number`) = ? LIMIT 1",
+    [target],
+  );
+  if (!rows[0]) return undefined;
+  const id = String(rows[0].id);
+  const itemsMap = await fetchOrderItemsMap([id]);
+  return mapOrderRow(rows[0], itemsMap.get(id) ?? []);
 }
 
 export async function createOrder(input: {
@@ -400,157 +464,281 @@ export async function createOrder(input: {
   paymentMethod: PaymentMethod;
   couponCode?: string;
 }): Promise<Order> {
-  const store = await readStore();
-  if (!store.settings.acceptingOrders) {
+  const db = await getDb();
+  const settings = await getStoreSettings();
+
+  if (!settings.acceptingOrders) {
     throw new Error("Sorry, Chefni is temporarily not accepting online orders.");
   }
   if (!input.items || input.items.length === 0) {
     throw new Error("Your cart is empty.");
   }
 
-  const resolvedItems: Order["items"] = [];
-  let subtotal = 0;
-
-  for (const reqItem of input.items) {
-    const qty = Math.floor(Number(reqItem.quantity) || 0);
-    if (qty <= 0) continue;
-    const product = store.products.find((p) => p.id === reqItem.productId && p.active);
-    if (!product) {
-      throw new Error("One of the products in your cart is no longer available.");
-    }
-    if (product.stock < qty) {
-      throw new Error(`Only ${product.stock} pack(s) of ${product.name} left in stock.`);
-    }
-    resolvedItems.push({
-      productId: product.id,
-      slug: product.slug,
-      name: product.name,
-      price: product.price,
-      quantity: qty,
-      weight: product.weight,
-      imageUrl: product.imageUrl,
-    });
-    subtotal += product.price * qty;
+  const enabledMethods = settings.paymentMethods.filter((m) => m.enabled);
+  const chosenMethod = enabledMethods.find((m) => m.id === input.paymentMethod) ?? enabledMethods[0];
+  if (!chosenMethod) {
+    throw new Error("No payment method is currently enabled. Please contact Chefni.");
+  }
+  if (input.paymentMethod && !enabledMethods.some((m) => m.id === input.paymentMethod)) {
+    throw new Error("Selected payment method is currently unavailable.");
   }
 
-  if (resolvedItems.length === 0) {
-    throw new Error("Please select at least one item.");
-  }
+  const conn = await db.getConnection();
+  try {
+    await conn.beginTransaction();
 
-  let discount = 0;
-  let appliedCoupon: string | undefined;
-  if (input.couponCode && input.couponCode.trim()) {
-    const result = await evaluateCoupon(input.couponCode, subtotal);
-    if (result.valid) {
-      discount = result.discount;
-      appliedCoupon = result.coupon?.code;
+    const resolvedItems: OrderItem[] = [];
+    let subtotal = 0;
+
+    for (const reqItem of input.items) {
+      const qty = Math.floor(Number(reqItem.quantity) || 0);
+      if (qty <= 0) continue;
+
+      const [prodRows] = await conn.query<RowDataPacket[]>(
+        "SELECT * FROM `products` WHERE `id` = ? AND `active` = 1 FOR UPDATE",
+        [reqItem.productId],
+      );
+      if (prodRows.length === 0) {
+        throw new Error("One of the products in your cart is no longer available.");
+      }
+      const product = mapProductRow(prodRows[0]);
+      if (product.stock < qty) {
+        throw new Error(`Only ${product.stock} pack(s) of ${product.name} left in stock.`);
+      }
+      resolvedItems.push({
+        productId: product.id,
+        slug: product.slug,
+        name: product.name,
+        price: product.price,
+        quantity: qty,
+        weight: product.weight,
+        imageUrl: product.imageUrl,
+      });
+      subtotal += product.price * qty;
     }
-  }
 
-  const afterDiscount = Math.max(0, subtotal - discount);
-  const deliveryFee =
-    afterDiscount >= store.settings.freeDeliveryThreshold ? 0 : store.settings.deliveryFee;
-  const total = afterDiscount + deliveryFee;
-
-  // Decrement stock
-  for (const item of resolvedItems) {
-    const prod = store.products.find((p) => p.id === item.productId);
-    if (prod) {
-      prod.stock = Math.max(0, prod.stock - item.quantity);
+    if (resolvedItems.length === 0) {
+      throw new Error("Please select at least one item.");
     }
+
+    let discount = 0;
+    let appliedCoupon: string | undefined;
+    if (input.couponCode && input.couponCode.trim()) {
+      const result = await evaluateCoupon(input.couponCode, subtotal);
+      if (result.valid) {
+        discount = result.discount;
+        appliedCoupon = result.coupon?.code;
+      }
+    }
+
+    const afterDiscount = Math.max(0, subtotal - discount);
+    const deliveryFee =
+      afterDiscount >= settings.freeDeliveryThreshold ? 0 : settings.deliveryFee;
+    const total = afterDiscount + deliveryFee;
+
+    // Decrement stock
+    for (const item of resolvedItems) {
+      await conn.query(
+        "UPDATE `products` SET `stock` = GREATEST(0, `stock` - ?) WHERE `id` = ?",
+        [item.quantity, item.productId],
+      );
+    }
+
+    // Increment order sequence atomically
+    const [seqRows] = await conn.query<RowDataPacket[]>(
+      "SELECT `next_order_seq` FROM `store_settings` WHERE `id` = 1 FOR UPDATE",
+    );
+    const seq = Number(seqRows[0]?.next_order_seq ?? 1001);
+    await conn.query("UPDATE `store_settings` SET `next_order_seq` = ? WHERE `id` = 1", [seq + 1]);
+
+    const orderId = `ord_${crypto.randomBytes(6).toString("hex")}`;
+    const orderNumber = `CHF-${seq}`;
+
+    await conn.query(
+      `INSERT INTO \`orders\` (
+        id, order_number, status, payment_method, payment_method_label, payment_status,
+        customer_name, customer_phone, customer_email, customer_address, customer_area,
+        customer_city, customer_notes, subtotal, delivery_fee, discount, total, coupon_code
+      ) VALUES (?, ?, 'pending', ?, ?, 'unpaid', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        orderId,
+        orderNumber,
+        chosenMethod.id,
+        chosenMethod.label,
+        input.customer.name.trim(),
+        input.customer.phone.trim(),
+        input.customer.email?.trim() || "",
+        input.customer.address.trim(),
+        input.customer.area.trim(),
+        input.customer.city?.trim() || "Karachi",
+        input.customer.notes?.trim() || "",
+        subtotal,
+        deliveryFee,
+        discount,
+        total,
+        appliedCoupon ?? null,
+      ],
+    );
+
+    for (const item of resolvedItems) {
+      await conn.query(
+        `INSERT INTO \`order_items\` (
+          order_id, product_id, slug, name, price, quantity, weight, image_url
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          orderId,
+          item.productId,
+          item.slug,
+          item.name,
+          item.price,
+          item.quantity,
+          item.weight,
+          item.imageUrl,
+        ],
+      );
+    }
+
+    await conn.commit();
+    return (await getOrderByNumber(orderNumber))!;
+  } catch (err) {
+    await conn.rollback();
+    throw err;
+  } finally {
+    conn.release();
   }
-
-  const seq = store.nextOrderSeq || 1001;
-  store.nextOrderSeq = seq + 1;
-  const now = new Date().toISOString();
-
-  const order: Order = {
-    id: `ord_${crypto.randomBytes(6).toString("hex")}`,
-    orderNumber: `CHF-${seq}`,
-    status: "pending",
-    paymentMethod: input.paymentMethod || "cod",
-    paymentStatus: "unpaid",
-    customer: {
-      name: input.customer.name.trim(),
-      phone: input.customer.phone.trim(),
-      email: input.customer.email?.trim() || "",
-      address: input.customer.address.trim(),
-      area: input.customer.area.trim(),
-      city: input.customer.city?.trim() || "Karachi",
-      notes: input.customer.notes?.trim() || "",
-    },
-    items: resolvedItems,
-    subtotal,
-    deliveryFee,
-    discount,
-    total,
-    couponCode: appliedCoupon,
-    createdAt: now,
-    updatedAt: now,
-  };
-
-  store.orders.unshift(order);
-  await writeStore(store);
-  return order;
 }
 
 export async function updateOrder(
   id: string,
   patch: { status?: OrderStatus; paymentStatus?: PaymentStatus },
 ): Promise<Order | null> {
-  const store = await readStore();
-  const order = store.orders.find((o) => o.id === id);
-  if (!order) return null;
+  const db = await getDb();
+  const [rows] = await db.query<RowDataPacket[]>("SELECT * FROM `orders` WHERE `id` = ? LIMIT 1", [
+    id,
+  ]);
+  if (!rows[0]) return null;
 
-  if (patch.status) {
-    // If transitioning to cancelled from non-cancelled, restock items
-    if (patch.status === "cancelled" && order.status !== "cancelled") {
-      for (const item of order.items) {
-        const prod = store.products.find((p) => p.id === item.productId);
-        if (prod) prod.stock += item.quantity;
-      }
+  const currentStatus = String(rows[0].status) as OrderStatus;
+  const nextStatus = patch.status ?? currentStatus;
+  const nextPaymentStatus = patch.paymentStatus ?? (rows[0].payment_status as PaymentStatus);
+
+  // Restock if transitioning to cancelled from non-cancelled
+  if (patch.status === "cancelled" && currentStatus !== "cancelled") {
+    const itemsMap = await fetchOrderItemsMap([id]);
+    for (const item of itemsMap.get(id) ?? []) {
+      await db.query("UPDATE `products` SET `stock` = `stock` + ? WHERE `id` = ?", [
+        item.quantity,
+        item.productId,
+      ]);
     }
-    order.status = patch.status;
   }
-  if (patch.paymentStatus) {
-    order.paymentStatus = patch.paymentStatus;
-  }
-  order.updatedAt = new Date().toISOString();
 
-  await writeStore(store);
-  return order;
+  await db.query(
+    "UPDATE `orders` SET `status` = ?, `payment_status` = ? WHERE `id` = ?",
+    [nextStatus, nextPaymentStatus, id],
+  );
+
+  const [updatedRows] = await db.query<RowDataPacket[]>(
+    "SELECT * FROM `orders` WHERE `id` = ? LIMIT 1",
+    [id],
+  );
+  const itemsMap = await fetchOrderItemsMap([id]);
+  return updatedRows[0] ? mapOrderRow(updatedRows[0], itemsMap.get(id) ?? []) : null;
 }
 
 export async function deleteOrder(id: string): Promise<boolean> {
-  const store = await readStore();
-  const prevLen = store.orders.length;
-  store.orders = store.orders.filter((o) => o.id !== id);
-  if (store.orders.length === prevLen) return false;
-  await writeStore(store);
-  return true;
+  const db = await getDb();
+  const [res] = await db.query<ResultSetHeader>("DELETE FROM `orders` WHERE `id` = ?", [id]);
+  return res.affectedRows > 0;
 }
 
 /* ---------- SETTINGS ---------- */
 
 export async function getStoreSettings(): Promise<StoreSettings> {
-  const store = await readStore();
-  return store.settings;
+  const db = await getDb();
+  const [rows] = await db.query<RowDataPacket[]>(
+    "SELECT * FROM `store_settings` WHERE `id` = 1 LIMIT 1",
+  );
+  if (!rows[0]) {
+    return {
+      deliveryFee: 200,
+      freeDeliveryThreshold: 2000,
+      whatsappNumber: "+923323533083",
+      showAnnouncementBar: true,
+      announcementBar:
+        "Free delivery across Karachi on orders above Rs. 2,000 • Use code CHEFNI10 for 10% off!",
+      acceptingOrders: true,
+      bankDetails: "",
+      walletDetails: "",
+      paymentMethods: DEFAULT_PAYMENT_METHODS,
+    };
+  }
+  return mapSettingsRow(rows[0]);
 }
 
 export async function updateStoreSettings(patch: Partial<StoreSettings>): Promise<StoreSettings> {
-  const store = await readStore();
-  store.settings = {
-    ...store.settings,
+  const db = await getDb();
+  const current = await getStoreSettings();
+
+  let nextPaymentMethods: PaymentMethodConfig[] = current.paymentMethods;
+  if (Array.isArray(patch.paymentMethods)) {
+    nextPaymentMethods = patch.paymentMethods
+      .filter((m) => m && typeof m.label === "string" && m.label.trim().length > 0)
+      .map((m) => ({
+        id: (m.id || slugify(m.label) || `pay_${crypto.randomBytes(3).toString("hex")}`).trim(),
+        label: m.label.trim(),
+        description: (m.description || "").trim(),
+        instructions: (m.instructions || "").trim(),
+        enabled: Boolean(m.enabled),
+      }));
+  }
+
+  const next: StoreSettings = {
+    ...current,
     ...patch,
+    paymentMethods: nextPaymentMethods,
     deliveryFee:
       patch.deliveryFee !== undefined
         ? Math.max(0, Number(patch.deliveryFee) || 0)
-        : store.settings.deliveryFee,
+        : current.deliveryFee,
     freeDeliveryThreshold:
       patch.freeDeliveryThreshold !== undefined
         ? Math.max(0, Number(patch.freeDeliveryThreshold) || 0)
-        : store.settings.freeDeliveryThreshold,
+        : current.freeDeliveryThreshold,
+    showAnnouncementBar:
+      patch.showAnnouncementBar !== undefined
+        ? Boolean(patch.showAnnouncementBar)
+        : current.showAnnouncementBar,
+    acceptingOrders:
+      patch.acceptingOrders !== undefined
+        ? Boolean(patch.acceptingOrders)
+        : current.acceptingOrders,
   };
-  await writeStore(store);
-  return store.settings;
+
+  await db.query(
+    `UPDATE \`store_settings\` SET
+      delivery_fee = ?,
+      free_delivery_threshold = ?,
+      whatsapp_number = ?,
+      show_announcement_bar = ?,
+      announcement_bar = ?,
+      accepting_orders = ?,
+      bank_details = ?,
+      wallet_details = ?,
+      payment_methods_json = ?
+     WHERE id = 1`,
+    [
+      next.deliveryFee,
+      next.freeDeliveryThreshold,
+      next.whatsappNumber,
+      next.showAnnouncementBar ? 1 : 0,
+      next.announcementBar,
+      next.acceptingOrders ? 1 : 0,
+      next.bankDetails,
+      next.walletDetails,
+      JSON.stringify(next.paymentMethods),
+    ],
+  );
+
+  return getStoreSettings();
 }

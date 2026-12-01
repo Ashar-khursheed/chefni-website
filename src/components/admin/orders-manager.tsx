@@ -4,8 +4,8 @@ import { useState } from "react";
 
 import {
   formatPKR,
+  getPaymentMethodLabel,
   ORDER_STATUS_META,
-  PAYMENT_METHOD_LABELS,
   type Order,
   type OrderStatus,
   type PaymentStatus,
@@ -143,7 +143,7 @@ export function OrdersManager({ initialOrders }: { initialOrders: Order[] }) {
                         dateStyle: "medium",
                         timeStyle: "short",
                       })}{" "}
-                      • {PAYMENT_METHOD_LABELS[order.paymentMethod]}
+                      • {getPaymentMethodLabel(order.paymentMethod, order.paymentMethodLabel)}
                     </p>
                   </div>
 

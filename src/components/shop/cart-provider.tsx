@@ -10,7 +10,7 @@ import {
   type ReactNode,
 } from "react";
 
-import type { StoreProduct, StoreSettings } from "@/lib/store-types";
+import { DEFAULT_PAYMENT_METHODS, type StoreProduct, type StoreSettings } from "@/lib/store-types";
 
 export type CartItem = {
   productId: string;
@@ -44,10 +44,12 @@ const DEFAULT_SETTINGS: StoreSettings = {
   deliveryFee: 200,
   freeDeliveryThreshold: 2000,
   whatsappNumber: "+923323533083",
+  showAnnouncementBar: true,
   announcementBar: "",
   acceptingOrders: true,
   bankDetails: "",
   walletDetails: "",
+  paymentMethods: DEFAULT_PAYMENT_METHODS,
 };
 
 const CartContext = createContext<CartContextValue | null>(null);

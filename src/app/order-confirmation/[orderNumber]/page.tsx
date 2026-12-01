@@ -6,8 +6,8 @@ import { CheckIcon } from "@/components/ui/icons";
 import { getOrderByNumber, getStoreSettings } from "@/lib/store";
 import {
   formatPKR,
+  getPaymentMethodLabel,
   ORDER_STATUS_META,
-  PAYMENT_METHOD_LABELS,
 } from "@/lib/store-types";
 
 export const dynamic = "force-dynamic";
@@ -24,6 +24,13 @@ export default async function OrderConfirmationPage({ params }: PageProps) {
   if (!order) notFound();
 
   const statusMeta = ORDER_STATUS_META[order.status];
+  const paymentConfig = settings.paymentMethods.find((m) => m.id === order.paymentMethod);
+  const paymentLabel = getPaymentMethodLabel(
+    order.paymentMethod,
+    order.paymentMethodLabel,
+    settings.paymentMethods,
+  );
+  const paymentInstructions = paymentConfig?.instructions || "";
   const whatsappText = encodeURIComponent(
     `Assalam-o-Alaikum Chefni! I just placed order ${order.orderNumber} for ${formatPKR(order.total)} (${order.customer.name}, ${order.customer.area}).`,
   );
@@ -48,17 +55,15 @@ export default async function OrderConfirmationPage({ params }: PageProps) {
             <span className={`rounded-full border px-3 py-0.5 ${statusMeta.color}`}>
               {statusMeta.label}
             </span>
-            <span className="text-ink-soft">• {PAYMENT_METHOD_LABELS[order.paymentMethod]}</span>
+            <span className="text-ink-soft">• {paymentLabel}</span>
           </div>
         </div>
 
-        {/* Non-COD payment instructions */}
-        {order.paymentMethod !== "cod" && (
+        {/* Payment instructions (if configured for this method) */}
+        {paymentInstructions && (
           <div className="mt-8 rounded-2xl border border-petal/60 bg-sand/70 p-5 text-sm">
             <p className="font-bold text-ink">Payment Instructions</p>
-            <p className="mt-1 text-ink-soft">
-              {order.paymentMethod === "bank_transfer" ? settings.bankDetails : settings.walletDetails}
-            </p>
+            <p className="mt-1 text-ink-soft">{paymentInstructions}</p>
             <p className="mt-2 text-xs text-rose">
               Please share your payment screenshot on WhatsApp with order number{" "}
               <strong>{order.orderNumber}</strong>.

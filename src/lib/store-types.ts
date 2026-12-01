@@ -42,8 +42,16 @@ export type OrderStatus =
   | "delivered"
   | "cancelled";
 
-export type PaymentMethod = "cod" | "bank_transfer" | "easypaisa_jazzcash";
+export type PaymentMethod = string;
 export type PaymentStatus = "unpaid" | "paid";
+
+export type PaymentMethodConfig = {
+  id: string;
+  label: string;
+  description: string;
+  instructions: string;
+  enabled: boolean;
+};
 
 export type OrderItem = {
   productId: string;
@@ -70,6 +78,7 @@ export type Order = {
   orderNumber: string;
   status: OrderStatus;
   paymentMethod: PaymentMethod;
+  paymentMethodLabel?: string;
   paymentStatus: PaymentStatus;
   customer: OrderCustomer;
   items: OrderItem[];
@@ -96,11 +105,37 @@ export type StoreSettings = {
   deliveryFee: number;
   freeDeliveryThreshold: number;
   whatsappNumber: string;
+  showAnnouncementBar: boolean;
   announcementBar: string;
   acceptingOrders: boolean;
   bankDetails: string;
   walletDetails: string;
+  paymentMethods: PaymentMethodConfig[];
 };
+
+export const DEFAULT_PAYMENT_METHODS: PaymentMethodConfig[] = [
+  {
+    id: "cod",
+    label: "Cash on Delivery (COD)",
+    description: "Pay in cash when your frozen packs arrive at your doorstep.",
+    instructions: "",
+    enabled: true,
+  },
+  {
+    id: "bank_transfer",
+    label: "Bank Transfer",
+    description: "Transfer directly to our bank account and share the receipt on WhatsApp.",
+    instructions: "Meezan Bank • Account Title: Chefni Foods • IBAN: PK00MEZN0000000000000000",
+    enabled: false,
+  },
+  {
+    id: "easypaisa_jazzcash",
+    label: "EasyPaisa / JazzCash",
+    description: "Pay instantly via mobile wallet and share screenshot on WhatsApp.",
+    instructions: "EasyPaisa / JazzCash • 0332-3533083 (Chefni)",
+    enabled: false,
+  },
+];
 
 export type StoreData = {
   products: StoreProduct[];
@@ -126,11 +161,22 @@ export const ORDER_STATUS_META: Record<
   cancelled: { label: "Cancelled", color: "bg-red-100 text-red-700 border-red-200", step: 0 },
 };
 
-export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
+export const PAYMENT_METHOD_LABELS: Record<string, string> = {
   cod: "Cash on Delivery (COD)",
   bank_transfer: "Bank Transfer",
   easypaisa_jazzcash: "EasyPaisa / JazzCash",
 };
+
+export function getPaymentMethodLabel(
+  methodId: string,
+  fallbackLabel?: string,
+  methods?: PaymentMethodConfig[],
+): string {
+  if (fallbackLabel) return fallbackLabel;
+  const found = methods?.find((m) => m.id === methodId);
+  if (found) return found.label;
+  return PAYMENT_METHOD_LABELS[methodId] || methodId;
+}
 
 export const KARACHI_AREAS = [
   "DHA (Phase 1–8)",

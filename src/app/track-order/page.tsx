@@ -6,8 +6,8 @@ import { useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import {
   formatPKR,
+  getPaymentMethodLabel,
   ORDER_STATUS_META,
-  PAYMENT_METHOD_LABELS,
   type Order,
   type OrderStatus,
 } from "@/lib/store-types";
@@ -158,7 +158,7 @@ function TrackOrderContent() {
               <div className="mt-1.5 flex justify-between">
                 <span className="text-ink-soft">Payment</span>
                 <span className="font-semibold">
-                  {PAYMENT_METHOD_LABELS[order.paymentMethod]} ({order.paymentStatus})
+                  {getPaymentMethodLabel(order.paymentMethod, order.paymentMethodLabel)} ({order.paymentStatus})
                 </span>
               </div>
               <div className="mt-1.5 flex justify-between text-base font-bold text-ink">

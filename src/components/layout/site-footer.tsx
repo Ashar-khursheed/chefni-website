@@ -15,7 +15,16 @@ const heading = "mb-4 font-sans text-base font-bold tracking-normal text-ink";
 const link = "text-ink/75 transition-colors hover:text-rose";
 
 export async function SiteFooter() {
-  const products = await listProducts();
+  let products: Array<{ slug: string; name: string }> = [
+    { slug: "plain-egg-noodles", name: "Plain Egg Noodles" },
+    { slug: "beef-burger-patty", name: "Beef Burger Patty" },
+  ];
+  try {
+    const live = await listProducts();
+    if (live.length > 0) products = live;
+  } catch {
+    // Fallback to default links during static prerendering if MySQL is offline
+  }
 
   return (
     <footer className="bg-sky text-ink">

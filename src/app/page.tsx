@@ -9,7 +9,7 @@ export default async function HomePage() {
 
   return (
     <>
-      {settings.announcementBar && (
+      {settings.showAnnouncementBar && settings.announcementBar.trim() && (
         <div className="bg-rose pt-20 text-center text-xs font-semibold tracking-wide text-paper">
           <div className="container-page py-2.5">{settings.announcementBar}</div>
         </div>

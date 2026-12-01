@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 
 import { useCart } from "@/components/shop/cart-provider";
 import { Button, ButtonLink } from "@/components/ui/button";
@@ -10,7 +10,6 @@ import { CartIcon, CheckIcon } from "@/components/ui/icons";
 import {
   formatPKR,
   KARACHI_AREAS,
-  PAYMENT_METHOD_LABELS,
   type PaymentMethod,
 } from "@/lib/store-types";
 import { cn } from "@/lib/utils";
@@ -28,7 +27,19 @@ export default function CheckoutPage() {
   const [area, setArea] = useState<string>(KARACHI_AREAS[0]);
   const [address, setAddress] = useState("");
   const [notes, setNotes] = useState("");
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("cod");
+  const enabledPaymentMethods = settings.paymentMethods.filter((m) => m.enabled);
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>(
+    enabledPaymentMethods[0]?.id ?? "cod",
+  );
+
+  useEffect(() => {
+    if (
+      enabledPaymentMethods.length > 0 &&
+      !enabledPaymentMethods.some((m) => m.id === paymentMethod)
+    ) {
+      setPaymentMethod(enabledPaymentMethods[0].id);
+    }
+  }, [enabledPaymentMethods, paymentMethod]);
 
   const [couponInput, setCouponInput] = useState("");
   const [appliedCoupon, setAppliedCoupon] = useState<{ code: string; discount: number; message: string } | null>(
@@ -249,49 +260,48 @@ export default function CheckoutPage() {
 
           <div className="rounded-[2rem] bg-paper p-6 shadow-[0_24px_60px_-36px_rgb(61_38_48/0.3)] md:p-8">
             <h2 className="font-display text-2xl">2. Payment method</h2>
-            <div className="mt-5 grid gap-3">
-              {(["cod", "bank_transfer", "easypaisa_jazzcash"] as PaymentMethod[]).map((method) => {
-                const selected = paymentMethod === method;
-                return (
-                  <label
-                    key={method}
-                    className={cn(
-                      "flex cursor-pointer items-start gap-3.5 rounded-2xl border p-4 transition-colors",
-                      selected
-                        ? "border-rose bg-blush/40"
-                        : "border-ink/15 bg-cream/40 hover:border-petal",
-                    )}
-                  >
-                    <input
-                      type="radio"
-                      name="paymentMethod"
-                      value={method}
-                      checked={selected}
-                      onChange={() => setPaymentMethod(method)}
-                      className="mt-1 accent-rose"
-                    />
-                    <div className="flex-1">
-                      <p className="font-semibold text-ink">{PAYMENT_METHOD_LABELS[method]}</p>
-                      {method === "cod" && (
-                        <p className="mt-0.5 text-xs text-ink-soft">
-                          Pay in cash when your frozen packs arrive at your doorstep.
-                        </p>
+            {enabledPaymentMethods.length === 0 ? (
+              <p className="mt-4 rounded-2xl bg-amber-50 p-4 text-sm text-amber-900">
+                No payment methods are currently enabled. Please contact us to complete your order.
+              </p>
+            ) : (
+              <div className="mt-5 grid gap-3">
+                {enabledPaymentMethods.map((method) => {
+                  const selected = paymentMethod === method.id;
+                  return (
+                    <label
+                      key={method.id}
+                      className={cn(
+                        "flex cursor-pointer items-start gap-3.5 rounded-2xl border p-4 transition-colors",
+                        selected
+                          ? "border-rose bg-blush/40"
+                          : "border-ink/15 bg-cream/40 hover:border-petal",
                       )}
-                      {method === "bank_transfer" && (
-                        <p className="mt-0.5 text-xs text-ink-soft">
-                          {settings.bankDetails || "Bank account details will be shared on confirmation."}
-                        </p>
-                      )}
-                      {method === "easypaisa_jazzcash" && (
-                        <p className="mt-0.5 text-xs text-ink-soft">
-                          {settings.walletDetails || "Send payment via EasyPaisa / JazzCash."}
-                        </p>
-                      )}
-                    </div>
-                  </label>
-                );
-              })}
-            </div>
+                    >
+                      <input
+                        type="radio"
+                        name="paymentMethod"
+                        value={method.id}
+                        checked={selected}
+                        onChange={() => setPaymentMethod(method.id)}
+                        className="mt-1 accent-rose"
+                      />
+                      <div className="flex-1">
+                        <p className="font-semibold text-ink">{method.label}</p>
+                        {method.description && (
+                          <p className="mt-0.5 text-xs text-ink-soft">{method.description}</p>
+                        )}
+                        {selected && method.instructions && (
+                          <p className="mt-2 rounded-xl bg-paper px-3 py-2 text-xs font-medium text-ink">
+                            {method.instructions}
+                          </p>
+                        )}
+                      </div>
+                    </label>
+                  );
+                })}
+              </div>
+            )}
           </div>
         </div>
 
@@ -406,7 +416,7 @@ export default function CheckoutPage() {
 
           <Button
             type="submit"
-            disabled={submitting || !settings.acceptingOrders}
+            disabled={submitting || !settings.acceptingOrders || enabledPaymentMethods.length === 0}
             className="mt-6 w-full py-4"
           >
             {submitting ? "Placing Order..." : `Place Order • ${formatPKR(grandTotal)}`}

@@ -5,7 +5,7 @@ import { ShopCatalog } from "@/components/shop/shop-catalog";
 import { ButtonLink } from "@/components/ui/button";
 import { PageHero } from "@/components/ui/page-hero";
 import { site } from "@/lib/site";
-import { listProducts } from "@/lib/store";
+import { getStoreSettings, listProducts } from "@/lib/store";
 
 export const dynamic = "force-dynamic";
 
@@ -20,7 +20,10 @@ export const metadata: Metadata = {
 };
 
 export default async function ProductsPage() {
-  const products = await listProducts();
+  const [products, settings] = await Promise.all([listProducts(), getStoreSettings()]);
+  const enabledNames = settings.paymentMethods.filter((m) => m.enabled).map((m) => m.label);
+  const paymentNote =
+    enabledNames.length > 0 ? `Accepted: ${enabledNames.join(", ")}.` : "";
 
   const itemListJsonLd = {
     "@context": "https://schema.org",
@@ -40,7 +43,7 @@ export default async function ProductsPage() {
         eyebrow="Chefni Online Store"
         title="Shop the range,"
         accent="delivered frozen."
-        lead="Order chef-crafted frozen foods straight to your doorstep in Karachi. Cash on delivery, bank transfer, and EasyPaisa / JazzCash accepted."
+        lead={`Order chef-crafted frozen foods straight to your doorstep in Karachi. ${paymentNote}`}
       >
         <ButtonLink href="/track-order" variant="outline">
           Track an order
