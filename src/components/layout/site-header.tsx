@@ -5,7 +5,9 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 
+import { useCart } from "@/components/shop/cart-provider";
 import { ButtonLink } from "@/components/ui/button";
+import { CartIcon } from "@/components/ui/icons";
 import { Logo } from "@/components/ui/logo";
 import { nav, site } from "@/lib/site";
 import { cn } from "@/lib/utils";
@@ -21,6 +23,7 @@ export function SiteHeader() {
   const { scrollY } = useScroll();
   const [scrolled, setScrolled] = useState(false);
   const [open, setOpen] = useState(false);
+  const { itemCount, openCart } = useCart();
 
   // The bar stays pinned and powder blue; it only tightens and gains a shadow once the page has moved.
   useMotionValueEvent(scrollY, "change", (current) => setScrolled(current > 24));
@@ -87,9 +90,22 @@ export function SiteHeader() {
               </ul>
             </nav>
 
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2.5">
+              <button
+                type="button"
+                onClick={openCart}
+                aria-label={`Open shopping cart (${itemCount} items)`}
+                className="relative grid size-11 place-items-center rounded-full bg-paper/75 text-ink transition-colors hover:bg-paper hover:text-rose"
+              >
+                <CartIcon className="size-5" />
+                {itemCount > 0 && (
+                  <span className="absolute -right-1 -top-1 grid min-w-5 place-items-center rounded-full bg-rose px-1 text-[0.7rem] font-bold leading-5 text-paper">
+                    {itemCount}
+                  </span>
+                )}
+              </button>
               <div className="hidden sm:block">
-                <ButtonLink href="/where-to-buy" arrow={false} className="px-6 py-3 uppercase tracking-[0.08em]">
+                <ButtonLink href="/products" arrow={false} className="px-6 py-3 uppercase tracking-[0.08em]">
                   Order now
                 </ButtonLink>
               </div>
@@ -139,7 +155,7 @@ export function SiteHeader() {
           >
             <nav aria-label="Mobile">
               <ul className="flex flex-col">
-                {[...nav, { href: "/contact", label: "Contact" }].map((item, index) => (
+                {[...nav, { href: "/track-order", label: "Track Order" }, { href: "/contact", label: "Contact" }].map((item, index) => (
                   <li key={item.href} className="overflow-hidden border-b border-paper/15">
                     <motion.div
                       initial={{ y: "100%" }}
@@ -169,7 +185,7 @@ export function SiteHeader() {
               animate={{ opacity: 1 }}
               transition={{ delay: 0.5, duration: 0.5 }}
             >
-              <ButtonLink href="/where-to-buy" variant="light" onClick={() => setOpen(false)}>
+              <ButtonLink href="/products" variant="light" onClick={() => setOpen(false)}>
                 Order now
               </ButtonLink>
               <a href={site.phone.href} className="text-center text-paper/80">

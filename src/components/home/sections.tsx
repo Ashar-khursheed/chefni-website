@@ -15,17 +15,18 @@ import {
   TimerIcon,
   TruckIcon,
 } from "@/components/ui/icons";
+import { QuickAddButton } from "@/components/shop/add-to-cart-button";
 import { KarachiMap } from "@/components/ui/karachi-map";
 import { StoreBadges } from "@/components/ui/store-badges";
-import { products } from "@/lib/products";
 import { site, testimonials } from "@/lib/site";
 import { stockists } from "@/lib/stockists";
+import { formatPKR, type StoreProduct } from "@/lib/store-types";
 import { cn } from "@/lib/utils";
 
 const card = "rounded-[1.75rem] bg-paper shadow-[0_24px_60px_-36px_rgb(61_38_48/0.4)]";
 
 /* Featured products beside "The Chefni Difference", on the pink wash. */
-export function FeaturedAndDifference() {
+export function FeaturedAndDifference({ products }: { products: StoreProduct[] }) {
   const differences = [
     {
       title: "Convenience",
@@ -38,11 +39,14 @@ export function FeaturedAndDifference() {
       Icon: ChefHatIcon,
     },
     {
-      title: "Easy retail",
-      body: `On the shelf in ${site.city}, or a phone call away.`,
+      title: "Doorstep delivery",
+      body: `Order online across ${site.city}, or pick up from partner stores.`,
       Icon: TruckIcon,
     },
   ];
+
+  const featured = products.filter((p) => p.featured).slice(0, 3);
+  const displayProducts = featured.length > 0 ? featured : products.slice(0, 3);
 
   return (
     <section className="bg-sand py-20 md:py-28">
@@ -51,44 +55,68 @@ export function FeaturedAndDifference() {
           <Reveal>
             <h2 className="section-title">Featured products</h2>
           </Reveal>
-          <RevealGroup className="mt-10 grid grid-cols-2 gap-4 sm:grid-cols-3 sm:gap-5">
-            {products.map((product) => {
-              const inStore = product.availability.some((item) => item.kind === "store");
+          <RevealGroup className="mt-10 grid grid-cols-1 gap-4 sm:grid-cols-2 md:grid-cols-3 sm:gap-5">
+            {displayProducts.map((product) => {
+              const hasDiscount =
+                product.compareAtPrice && product.compareAtPrice > product.price;
               return (
-                <RevealItem key={product.slug}>
-                  <Link
-                    href={`/products/${product.slug}`}
-                    className={cn(card, "group flex h-full flex-col items-center p-4 pb-6 text-center transition-transform duration-500 ease-out-expo hover:-translate-y-1.5")}
+                <RevealItem key={product.id}>
+                  <div
+                    className={cn(
+                      card,
+                      "group flex h-full flex-col items-center p-4 pb-5 text-center transition-transform duration-500 ease-out-expo hover:-translate-y-1.5",
+                    )}
                   >
-                    <span className="self-start rounded-full bg-petal px-3 py-1 text-[0.7rem] font-semibold uppercase tracking-[0.1em] text-paper">
-                      {inStore ? "In stores" : "New"}
-                    </span>
-                    <span className="relative mt-2 grid aspect-square w-full place-items-center rounded-2xl bg-blush/70">
-                      <Image
-                        src={product.image}
-                        alt={product.imageAlt}
-                        sizes="(min-width: 1024px) 14vw, (min-width: 640px) 28vw, 80vw"
-                        className="h-auto w-[86%] transition-transform duration-700 ease-out-expo group-hover:scale-105"
-                      />
-                    </span>
-                    <span className="mt-4 font-display text-xl leading-tight">{product.name}</span>
-                    {product.price && <span className="mt-1 text-sm text-ink-soft">{product.price.display}</span>}
-                    <span className="mt-auto pt-4">
-                      <span className="inline-block rounded-full bg-maroon px-4 py-1.5 text-xs font-semibold text-paper transition-colors group-hover:bg-rose">
-                        Shop now
+                    <div className="flex w-full items-center justify-between">
+                      <span className="rounded-full bg-petal px-3 py-1 text-[0.7rem] font-semibold uppercase tracking-[0.1em] text-paper">
+                        {hasDiscount ? "Sale" : product.category}
                       </span>
-                    </span>
-                  </Link>
+                      <span className="text-[0.7rem] font-medium text-ink-soft">{product.weight}</span>
+                    </div>
+                    <Link
+                      href={`/products/${product.slug}`}
+                      className="relative mt-2 grid aspect-square w-full place-items-center rounded-2xl bg-blush/70 p-3"
+                    >
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={product.imageUrl}
+                        alt={product.imageAlt}
+                        className="h-full max-h-40 w-auto object-contain transition-transform duration-700 ease-out-expo group-hover:scale-105"
+                      />
+                    </Link>
+                    <Link
+                      href={`/products/${product.slug}`}
+                      className="mt-4 font-display text-xl leading-tight hover:text-rose"
+                    >
+                      {product.name}
+                    </Link>
+                    <div className="mt-1 flex items-center gap-2">
+                      <span className="text-sm font-bold text-rose">{formatPKR(product.price)}</span>
+                      {hasDiscount && (
+                        <span className="text-xs text-ink-soft line-through">
+                          {formatPKR(product.compareAtPrice!)}
+                        </span>
+                      )}
+                    </div>
+                    <div className="mt-auto w-full pt-4">
+                      <QuickAddButton product={product} className="w-full" />
+                    </div>
+                  </div>
                 </RevealItem>
               );
             })}
-            <RevealItem>
-              <div className="flex h-full min-h-56 flex-col items-center justify-center rounded-[1.75rem] border-2 border-dashed border-petal/70 p-6 text-center">
-                <SparkleIcon className="size-8 text-petal" />
-                <p className="mt-4 font-display text-xl leading-tight">More on the way</p>
-                <p className="mt-2 text-sm text-ink-soft">New Chefni products are being prepared.</p>
-              </div>
-            </RevealItem>
+            {displayProducts.length < 3 && (
+              <RevealItem>
+                <Link
+                  href="/products"
+                  className="flex h-full min-h-56 flex-col items-center justify-center rounded-[1.75rem] border-2 border-dashed border-petal/70 p-6 text-center transition-colors hover:bg-blush/40"
+                >
+                  <SparkleIcon className="size-8 text-petal" />
+                  <p className="mt-4 font-display text-xl leading-tight">Explore full shop</p>
+                  <p className="mt-2 text-sm text-ink-soft">Browse all frozen foods &amp; order online.</p>
+                </Link>
+              </RevealItem>
+            )}
           </RevealGroup>
         </div>
 

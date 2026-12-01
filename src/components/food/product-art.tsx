@@ -8,7 +8,7 @@ import { usePointer } from "@/components/food/floating-food";
 import { cn } from "@/lib/utils";
 
 type ProductArtProps = {
-  image: StaticImageData;
+  image: StaticImageData | string;
   alt: string;
   tone: "blush" | "petal";
   /** Load ahead of everything else. For art that is visible without scrolling. */
@@ -47,17 +47,26 @@ export function ProductArt({ image, alt, tone, preload = false, className }: Pro
       />
       <motion.div className="absolute inset-0 grid place-items-center" style={{ x, y, rotate, scale }}>
         <motion.div
-          className="w-[88%]"
+          className="w-[84%]"
           animate={{ y: [0, -14, 0] }}
           transition={{ duration: 5, repeat: Infinity, ease: "easeInOut" }}
         >
-          <Image
-            src={image}
-            alt={alt}
-            preload={preload}
-            sizes="(min-width: 1024px) 460px, 80vw"
-            className="h-auto w-full drop-shadow-[0_40px_35px_rgb(46_26_34/0.35)]"
-          />
+          {typeof image === "string" ? (
+            /* eslint-disable-next-line @next/next/no-img-element */
+            <img
+              src={image}
+              alt={alt}
+              className="mx-auto max-h-[380px] w-full object-contain drop-shadow-[0_40px_35px_rgb(46_26_34/0.35)]"
+            />
+          ) : (
+            <Image
+              src={image}
+              alt={alt}
+              preload={preload}
+              sizes="(min-width: 1024px) 460px, 80vw"
+              className="h-auto w-full drop-shadow-[0_40px_35px_rgb(46_26_34/0.35)]"
+            />
+          )}
         </motion.div>
       </motion.div>
     </div>

@@ -4,8 +4,10 @@ import type { ReactNode } from "react";
 
 import { SiteFooter } from "@/components/layout/site-footer";
 import { SiteHeader } from "@/components/layout/site-header";
+import { StorefrontShell } from "@/components/layout/storefront-shell";
 import { MotionProviders } from "@/components/motion/providers";
 import { JsonLd, organizationJsonLd, websiteJsonLd } from "@/components/seo/json-ld";
+import { CartProvider } from "@/components/shop/cart-provider";
 import { site } from "@/lib/site";
 
 import "./globals.css";
@@ -84,11 +86,11 @@ export default function RootLayout({ children }: { children: ReactNode }) {
           Skip to content
         </a>
         <MotionProviders>
-          <SiteHeader />
-          <main id="main" className="flex-1">
-            {children}
-          </main>
-          <SiteFooter />
+          <CartProvider>
+            <StorefrontShell header={<SiteHeader />} footer={<SiteFooter />}>
+              {children}
+            </StorefrontShell>
+          </CartProvider>
         </MotionProviders>
         <JsonLd data={[organizationJsonLd, websiteJsonLd]} />
       </body>

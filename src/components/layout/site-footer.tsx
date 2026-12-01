@@ -2,8 +2,8 @@ import Link from "next/link";
 
 import { FacebookIcon, MailIcon, PhoneIcon, PinIcon, XIcon, YouTubeIcon } from "@/components/ui/icons";
 import { Logo } from "@/components/ui/logo";
-import { products } from "@/lib/products";
 import { nav, site } from "@/lib/site";
+import { listProducts } from "@/lib/store";
 
 const socials = [
   { href: site.social.facebook, label: "Chefni on Facebook", Icon: FacebookIcon },
@@ -14,7 +14,9 @@ const socials = [
 const heading = "mb-4 font-sans text-base font-bold tracking-normal text-ink";
 const link = "text-ink/75 transition-colors hover:text-rose";
 
-export function SiteFooter() {
+export async function SiteFooter() {
+  const products = await listProducts();
+
   return (
     <footer className="bg-sky text-ink">
       <div className="container-page pb-8 pt-16 md:pt-20">
@@ -63,7 +65,11 @@ export function SiteFooter() {
           <nav aria-label="Footer">
             <h2 className={heading}>Quick links</h2>
             <ul className="space-y-2.5">
-              {[...nav, { href: "/contact", label: "Contact" }].map((item) => (
+              {[
+                ...nav,
+                { href: "/track-order", label: "Track Order" },
+                { href: "/contact", label: "Contact" },
+              ].map((item) => (
                 <li key={item.href}>
                   <Link href={item.href} className={link}>
                     {item.label}
@@ -91,7 +97,12 @@ export function SiteFooter() {
           <p>
             © {new Date().getFullYear()} {site.name}. All rights reserved.
           </p>
-          <p className="uppercase tracking-[0.2em]">{site.tagline}</p>
+          <div className="flex items-center gap-6">
+            <Link href="/admin" className="text-xs font-semibold text-ink/60 transition-colors hover:text-rose">
+              Admin Panel
+            </Link>
+            <p className="uppercase tracking-[0.2em]">{site.tagline}</p>
+          </div>
         </div>
       </div>
     </footer>
